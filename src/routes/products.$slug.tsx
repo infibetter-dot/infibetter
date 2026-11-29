@@ -203,6 +203,10 @@ const productOptions = (slug: string) =>
 
     queryKey: ["product", slug],
 
+    // Product visibility can change in Admin; keep this page query fresh.
+    staleTime: 0,
+    refetchOnMount: "always",
+
     queryFn: async () => {
 
       const { data, error } = await supabase
@@ -234,6 +238,20 @@ const productOptions = (slug: string) =>
           image_url,
 
           mobile_gallery,
+
+          take_a_closer_look,
+
+          brand_story_images,
+
+          brand_story_headline,
+
+          brand_story_description,
+
+          brand_story_button_text,
+
+          brand_story_button_url,
+
+          performance_content,
 
           dimensions,
 
@@ -493,6 +511,9 @@ const productOptions = (slug: string) =>
         .from("products")
         .select("id, slug, name, price, compare_at_price, image_url, stock, is_active, status")
         .eq("category_id", data.category_id!)
+        // Admin hides products by setting is_active = false.
+        // Exclude them in the database query, before building recommendations.
+        .eq("is_active", true)
         .neq("id", data.id)
         .limit(30);
 
@@ -503,9 +524,12 @@ const productOptions = (slug: string) =>
       // Match Admin Products and Checkout visibility rules:
       // only active products that are not marked as hidden can be recommended.
       const visibleRelatedProducts = (relatedResult.data ?? [])
-        .filter(
-          (item: any) => item.is_active === true && item.status !== "hidden",
-        )
+        .filter((item: any) => {
+          const status = String(item?.status ?? "").trim().toLowerCase();
+
+          // Only show products that are explicitly active and not hidden in Admin.
+          return item?.is_active === true && status !== "hidden";
+        })
         .slice(0, 4);
 
       return {
@@ -528,7 +552,9 @@ export const Route = createFileRoute("/products/$slug")({
 
   loader: ({ context, params }) =>
 
-    context.queryClient.ensureQueryData(productOptions(params.slug)),
+    // ensureQueryData may return cached product data without refreshing it.
+    // fetchQuery refreshes stale visibility data when entering the product page.
+    context.queryClient.fetchQuery(productOptions(params.slug)),
 
   component: ProductPage,
 
@@ -619,6 +645,10 @@ function ProductPage() {
 
   const videoCarouselRef = useRef<HTMLDivElement | null>(null);
   const lifestyleGalleryRef = useRef<HTMLDivElement | null>(null);
+  const [activeHighlightIndex, setActiveHighlightIndex] = useState(0);
+  const [isDesktopHighlightPlaying, setIsDesktopHighlightPlaying] = useState(false);
+
+  const [activeCloserLookIndex, setActiveCloserLookIndex] = useState(-1);
 
   // Scroll-linked zoom: each "See it in real life" image gently enlarges
   // as it approaches the center of the viewport, then eases back as the user
@@ -855,9 +885,94 @@ function ProductPage() {
       .filter((item: any): item is { id: string; image_url: string } => Boolean(item));
   }, [product.mobile_gallery]);
 
-  const realLifeMobileImages = mobileGalleryImages.length > 0
-    ? mobileGalleryImages
-    : lifestyleImages;
+  // Brand Story uses only its own database field; never falls back to other galleries.
+  const brandStoryImages = useMemo(() => {
+    const raw = product.brand_story_images;
+    let entries: any[] = [];
+    if (Array.isArray(raw)) entries = raw;
+    else if (raw && typeof raw === "object" && Array.isArray(raw.images)) entries = raw.images;
+    else if (typeof raw === "string" && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        entries = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.images) ? parsed.images : [];
+      } catch { entries = []; }
+    }
+    return entries.map((item: any, index: number) => {
+      const imageUrl = typeof item === "string" ? item : item?.image_url || item?.url || item?.src;
+      return imageUrl ? { id: item?.id ?? `brand-story-${index}`, image_url: imageUrl } : null;
+    }).filter((item: any): item is { id: string; image_url: string } => Boolean(item));
+  }, [product.brand_story_images]);
+
+  // Performance content is managed independently in Admin and uses its own R2 images.
+  // Never substitute product gallery, lifestyle, Brand Story or Closer Look images here.
+  const performanceContent = useMemo(() => {
+    const raw = product.performance_content;
+    let saved: any = raw;
+    if (typeof raw === "string" && raw.trim()) {
+      try { saved = JSON.parse(raw); } catch { saved = null; }
+    }
+    const items = (Array.isArray(saved?.items) ? saved.items : [])
+      .map((item: any, index: number) => ({
+        id: String(item?.id ?? `performance-${index + 1}`),
+        eyebrow: typeof item?.eyebrow === "string" ? item.eyebrow.trim() : "",
+        headline: typeof item?.headline === "string" ? item.headline.trim() : "",
+        description: typeof item?.description === "string" ? item.description.trim() : "",
+        image_url: typeof item?.image_url === "string" ? item.image_url.trim() : "",
+        sort_order: Number.isFinite(Number(item?.sort_order)) ? Number(item.sort_order) : index,
+      }))
+      .filter((item: any) => item.headline || item.description || item.image_url)
+      .sort((a: any, b: any) => a.sort_order - b.sort_order);
+    return {
+      eyebrow: typeof saved?.eyebrow === "string" && saved.eyebrow.trim() ? saved.eyebrow.trim() : "Performance",
+      headline: typeof saved?.headline === "string" ? saved.headline.trim() : "",
+      description: typeof saved?.description === "string" ? saved.description.trim() : "",
+      items,
+    };
+  }, [product.performance_content]);
+
+  // Get the highlights uses separate Admin sources by breakpoint:
+  // Desktop = Media Library > Lifestyle; Mobile = Admin > Mobile Gallery.
+  const desktopHighlightImages = lifestyleImages;
+  const mobileHighlightImages = mobileGalleryImages;
+
+  // Desktop highlights autoplay; mobile swipe behavior remains unchanged.
+  useEffect(() => {
+    if (!isDesktopHighlightPlaying || desktopHighlightImages.length < 2) return;
+    const timer = window.setInterval(() => {
+      const container = lifestyleGalleryRef.current?.querySelector<HTMLElement>(".desktop-highlight-scroll");
+      if (!container) return;
+      const cards = Array.from(container.querySelectorAll<HTMLElement>("article"));
+      if (!cards.length) return;
+      const nextIndex = (activeHighlightIndex + 1) % cards.length;
+      container.scrollTo({ left: cards[nextIndex].offsetLeft - container.offsetLeft, behavior: "smooth" });
+      setActiveHighlightIndex(nextIndex);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [isDesktopHighlightPlaying, activeHighlightIndex, desktopHighlightImages.length]);
+
+  // Take a Closer Look is independent from Mobile Gallery and Lifestyle images.
+  // Read the JSONB field directly and ignore incomplete hotspot records.
+  const closerLookData = useMemo(() => {
+    const raw = product.take_a_closer_look;
+    let saved: any = raw;
+    if (typeof raw === "string" && raw.trim()) {
+      try { saved = JSON.parse(raw); } catch { saved = null; }
+    }
+    const imageUrl = typeof saved?.image_url === "string" ? saved.image_url.trim() : "";
+    const features = (Array.isArray(saved?.features) ? saved.features : [])
+      .map((item: any, index: number) => ({
+        id: String(item?.id ?? `closer-feature-${index + 1}`),
+        x: Math.min(100, Math.max(0, Number(item?.x) || 0)),
+        y: Math.min(100, Math.max(0, Number(item?.y) || 0)),
+        title: typeof item?.title === "string" ? item.title.trim() : "",
+        description: typeof item?.description === "string" ? item.description.trim() : "",
+        image_url: typeof item?.image_url === "string" ? item.image_url.trim() : "",
+        sort_order: Number.isFinite(Number(item?.sort_order)) ? Number(item.sort_order) : index,
+      }))
+      .filter((item: any) => item.title || item.description)
+      .sort((a: any, b: any) => a.sort_order - b.sort_order);
+    return { image_url: imageUrl, features };
+  }, [product.take_a_closer_look]);
 
   // Lifestyle images gently zoom in while entering the viewport,
   // then return to their original scale when scrolled out.
@@ -1559,7 +1674,8 @@ function ProductPage() {
 
   return (
 
-    <main className="min-h-screen bg-white text-[#1D1D1F]">
+    <main className="min-h-screen overflow-x-clip bg-white text-[#1D1D1F] lg:overflow-x-visible">
+
 
       {/* Breadcrumb */}
 
@@ -1591,18 +1707,91 @@ function ProductPage() {
 
       {/* Product hero */}
 
-      <section className="mx-auto max-w-[1240px] px-2 pb-12 md:px-8 lg:pb-16">
+      <section className="mx-auto w-full max-w-[1240px] px-0 pb-10 sm:px-4 md:px-8 lg:pb-16">
 
-        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] lg:gap-12 xl:gap-16">
+        <div className="flex flex-col gap-0 lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] lg:items-start lg:gap-12 xl:gap-16">
+
+          <div className="order-0 px-3 pb-3 pt-4 sm:px-2 lg:hidden">
+              <div className="mb-2.5 flex items-center gap-2 text-[11px] text-[#6E6E73]">
+
+                <span
+
+                  className={`h-1.5 w-1.5 rounded-full ${
+
+                    inStock ? "bg-[#34C759]" : "bg-[#FF3B30]"
+
+                  }`}
+
+                />
+
+                {inStock ? "In stock" : "Out of stock"}
+
+              </div>
+
+              <h1 className="text-[26px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[30px] lg:text-[36px]">
+
+                {product.name}
+
+              </h1>
+
+              {productReviewSummary && (
+                <a
+  href="#product-reviews"
+  onClick={(event) => {
+    event.preventDefault();
+    document.getElementById("product-reviews")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }}
+  className="mt-1.5 inline-flex min-h-5 items-center gap-1.5 whitespace-nowrap text-[12px] leading-5 text-[#6E6E73] transition hover:text-[#1D1D1F]"
+  aria-label={`Rated ${productReviewSummary.average.toFixed(1)} out of 5 from ${productReviewSummary.total} reviews. View reviews.`}
+>
+  <span className="tracking-[1px] text-[#00B67A]" aria-label="5 out of 5 stars">{"★★★★★"}</span>
+  <span className="font-semibold text-[#1D1D1F]">
+    {productReviewSummary.average.toFixed(1)}
+  </span>
+  <span>({productReviewSummary.total} reviews)</span>
+</a>
+              )}
+
+              {product.short_description && (
+                <div className="mt-2.5 max-w-[480px]">
+                  <p
+                    className={`text-[14px] leading-[1.45rem] text-[#6E6E73] ${
+                      isShortDescriptionExpanded ? "" : "line-clamp-2"
+                    }`}
+                  >
+                    {product.short_description}
+                  </p>
+                  {product.short_description.length > 105 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsShortDescriptionExpanded((value) => !value)}
+                      aria-expanded={isShortDescriptionExpanded}
+                      className="mt-1 inline-flex items-center gap-1 text-[12px] font-semibold text-[#1D1D1F] underline decoration-[#B8B8B8] underline-offset-2 transition hover:text-[#0071E3]"
+                    >
+                      {isShortDescriptionExpanded ? "Read less" : "Read more"}
+                      <ChevronDown
+                        size={13}
+                        className={`transition-transform ${isShortDescriptionExpanded ? "rotate-180" : ""}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
+              )}
+
+          </div>
 
           {/* Gallery */}
 
-          <div className="min-w-0">
+          <div className="order-1 min-w-0 lg:col-start-1 lg:row-start-1">
 
-            <div className="relative w-full overflow-hidden rounded-[18px] bg-white lg:rounded-[26px]">
+            <div className="relative w-full overflow-hidden rounded-[18px] bg-white sm:rounded-[20px] lg:rounded-[26px]">
 
-              {/* Mobile uses a consistent 3:4 gallery frame. Desktop retains the square gallery frame. */}
-              <div className="relative aspect-[3/4] w-full lg:aspect-square">
+              {/* Mobile gallery frame follows the supplied 1086 × 1448 px artwork ratio (3:4). Desktop retains the square gallery frame. */}
+              <div className="relative aspect-[3/4] w-full sm:aspect-[5/4] lg:aspect-square">
 
                 {activeImage ? (
 
@@ -1622,7 +1811,7 @@ function ProductPage() {
 
                       aria-label={`${product.name} video`}
 
-                      className="absolute inset-0 block h-full w-full bg-white object-contain"
+                      className="absolute inset-0 block h-full w-full bg-white object-cover"
 
                     />
 
@@ -1634,7 +1823,7 @@ function ProductPage() {
 
                       alt={product.name}
 
-                      className="absolute inset-0 block h-full w-full object-contain object-center scale-100 p-0 transition-transform duration-300"
+                      className="absolute inset-0 block h-full w-full object-contain object-center p-2 transition-transform duration-300 lg:object-cover lg:p-0"
 
                     />
 
@@ -1651,6 +1840,12 @@ function ProductPage() {
                 )}
 
               </div>
+
+              {productImages.length > 0 && (
+                <span className="absolute bottom-3 right-3 z-10 rounded-full bg-black/65 px-3 py-1.5 text-[10px] font-medium tabular-nums text-white backdrop-blur-sm lg:hidden">
+                  {Math.max(0, productImages.findIndex((item: any) => item.image_url === activeImage)) + 1} / {productImages.length}
+                </span>
+              )}
 
               {productImages.length > 1 && (
 
@@ -1812,13 +2007,27 @@ function ProductPage() {
 
             )}
 
+          <div className="grid grid-cols-4 gap-1 border-b border-[#E8E8E8] px-2 py-3 sm:mx-0 sm:rounded-b-xl sm:bg-white" aria-label="Key product benefits">
+            {usps.slice(0, 4).map((item: any) => {
+              const UspIcon = PRODUCT_USP_ICON_MAP[String(item.icon ?? "").trim().toLowerCase() as keyof typeof PRODUCT_USP_ICON_MAP];
+              return (
+                <div key={item.id} className="flex min-w-0 flex-col items-center justify-start gap-1 text-center">
+                  {UspIcon ? <UspIcon size={17} strokeWidth={1.7} className="text-[#252525]" aria-hidden="true" /> : <span className="h-[17px]" aria-hidden="true" />}
+                  <span className="line-clamp-2 text-[10px] leading-4 text-[#555] sm:text-[11px]">{item.title}</span>
+                </div>
+              );
+            })}
+          </div>
+
           </div>
 
           {/* Product information */}
 
-          <aside className="min-w-0 lg:sticky lg:top-24">
+          <aside className="order-3 min-w-0 px-3 pt-4 sm:px-2 lg:col-start-2 lg:row-start-1 lg:px-0 lg:pt-0 lg:sticky lg:top-24">
 
-            <div className="max-w-[520px]">
+            <div className="mx-auto max-w-[520px]">
+
+              <div className="hidden lg:block mb-5">
 
               <div className="mb-2.5 flex items-center gap-2 text-[11px] text-[#6E6E73]">
 
@@ -1836,7 +2045,7 @@ function ProductPage() {
 
               </div>
 
-              <h1 className="text-[28px] font-semibold leading-[1.08] tracking-[-0.035em] sm:text-[34px] lg:text-[36px]">
+              <h1 className="text-[26px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[30px] lg:text-[36px]">
 
                 {product.name}
 
@@ -1890,7 +2099,9 @@ function ProductPage() {
                 </div>
               )}
 
-              <div className="mt-3">
+                        </div>
+
+              <div className="mt-2">
 
                 <div className="flex flex-wrap items-baseline gap-2.5">
 
@@ -1910,7 +2121,7 @@ function ProductPage() {
 
                       </span>
 
-                      <span className="inline-flex items-center rounded-md bg-[#FFF0EB] px-2 py-1 text-[12px] font-bold text-[#E5482E]">
+                      <span className="inline-flex items-center rounded-md bg-[#F1F1F1] px-2 py-1 text-[12px] font-semibold text-[#444444]">
   -{discountPercent}%
 </span>
 
@@ -1926,41 +2137,17 @@ function ProductPage() {
 
                 </p>
 
-                {usps.length > 0 && (
-                  <ul className="mt-3 grid gap-2" aria-label="Key product benefits">
-                    {usps.map((item: any) => {
-                      const UspIcon =
-                        PRODUCT_USP_ICON_MAP[
-                          String(item.icon ?? "").trim().toLowerCase() as keyof typeof PRODUCT_USP_ICON_MAP
-                        ];
-
-                      return (
-                        <li
-                          key={item.id}
-                          className="flex min-w-0 items-center gap-2 text-[13px] font-semibold leading-5 text-[#303036]"
-                        >
-                          {UspIcon ? (
-                            <UspIcon
-                              size={15}
-                              strokeWidth={2.2}
-                              className="shrink-0 text-[#16A36A]"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <span className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
-                          )}
-                          <span className="min-w-0">{item.title}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                {selectedPlugType && (
+                  <p className="mt-2 hidden lg:inline-flex border border-[#D8DDE5] px-3 py-1 text-[11px] font-medium text-[#303846]">
+                    {selectedPlugType} Plug
+                  </p>
                 )}
 
               </div>
 
               {/* Premium compact color selector */}
               {product.product_colors?.length > 0 && (
-                <div className="mt-3 min-w-0">
+                <div className="mt-4 min-w-0">
                   <div className="mb-2 flex min-w-0 items-center justify-between gap-3">
                     <span className="text-[12px] font-semibold tracking-[-0.01em] text-[#303036]">
                       Color
@@ -2001,7 +2188,7 @@ function ProductPage() {
 
               {/* Selectable plug type - displayed directly below Color */}
               {compatiblePlugTypes.length > 0 && (
-                <div className="mt-3 min-w-0">
+                <div className="mt-4 min-w-0">
                   <div className="mb-2 flex items-center justify-between gap-3">
                     <p className="text-[12px] font-semibold tracking-[-0.01em] text-[#303036]">
                       Plug type
@@ -2037,7 +2224,7 @@ function ProductPage() {
 
               {compatibleModels.length > 0 && (
 
-                <div className="mt-3 pt-0">
+                <div className="mt-4 pt-0">
 
                   <label
 
@@ -2213,10 +2400,10 @@ function ProductPage() {
 
               )}
 
-              {/* Quantity + PayPal checkout actions */}
-              <div className="mt-3 space-y-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-[46px] w-[96px] shrink-0 items-center justify-between rounded-[3px] border border-[#D8D8D8] bg-white">
+              {/* Quantity + checkout actions */}
+              <div className="mt-4 space-y-2">
+                <div className="flex min-w-0 items-center justify-end gap-2.5">
+                  <div className="flex h-[34px] w-[96px] shrink-0 items-center justify-between rounded-full border border-[#D8D8D8] bg-white">
                     <button
                       type="button"
                       aria-label="Decrease quantity"
@@ -2241,11 +2428,9 @@ function ProductPage() {
                     type="button"
                     onClick={addToCart}
                     disabled={!inStock}
-                    className="flex h-[46px] min-w-0 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#171717] px-3 text-[13px] font-semibold text-white transition hover:bg-[#303030] disabled:cursor-not-allowed disabled:bg-[#A3A3A3]"
+                    className="flex h-[46px] min-w-0 w-full flex-1 items-center justify-center gap-2 rounded-full bg-[#111111] px-3 text-[13px] font-semibold text-white transition hover:bg-[#303030] disabled:cursor-not-allowed disabled:bg-[#A3A3A3]"
                   >
-                    <span>Add to cart</span>
-                    <span aria-hidden="true">–</span>
-                    <span className="whitespace-nowrap">{formatProductPrice(price * quantity, "USD")} USD</span>
+                    <span>Add to Cart</span>
                   </button>
                 </div>
 
@@ -2253,14 +2438,10 @@ function ProductPage() {
                   type="button"
                   onClick={buyNow}
                   disabled={!inStock}
-                  className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[3px] bg-[#FFC439] px-5 text-[14px] font-semibold text-[#003087] transition hover:bg-[#F7B928] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#D9D9D9] bg-white px-5 text-[13px] font-medium text-[#333333] transition hover:bg-[#F7F7F7] disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label="Buy with PayPal"
                 >
-                  <svg viewBox="0 0 32 24" className="h-[19px] w-7" role="img" aria-label="PayPal">
-                    <path d="M13 2h9c4 0 6 2.2 5.2 6-.7 3.8-3.2 5.6-7 5.6h-3l-1 4.5h-5L13 2Z" fill="#003087" />
-                    <path d="M8.5 5h9c4 0 6 2.2 5.2 6-.7 3.8-3.2 5.6-7 5.6h-3l-1 4.5h-5L8.5 5Z" fill="#009CDE" />
-                  </svg>
-                  Buy with PayPal
+                  Buy Now
                 </button>
 
                 <a
@@ -2271,7 +2452,7 @@ function ProductPage() {
                 </a>
 
                 {/* Accepted payment cards - crisp inline vector marks */}
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2.5" aria-label="Accepted payment cards">
+                <div className="mt-2.5 hidden flex-wrap items-center justify-center gap-2.5 sm:flex" aria-label="Accepted payment cards">
                   {/* Visa */}
                   <svg viewBox="0 0 52 32" className="h-7 w-[46px] shrink-0" role="img" aria-label="Visa">
                     <rect x="0.5" y="0.5" width="51" height="31" rx="4" fill="#1434CB" stroke="#1434CB" />
@@ -2552,7 +2733,7 @@ function ProductPage() {
 
       {productVideos.length > 0 && (
 
-        <section className="bg-white">
+        <section id="product-videos" className="bg-white">
 
           <div className="mx-auto max-w-[1240px] px-5 pb-14 md:px-8 md:pb-20">
 
@@ -2656,35 +2837,25 @@ function ProductPage() {
 
       )}
 
-{/* Lifestyle gallery â€” only Lifestyle images */}
-
-      {(lifestyleImages.length > 0 || mobileGalleryImages.length > 0) && (
-
+{/* Get the highlights — Desktop: Media Library > Lifestyle; Mobile: Mobile Gallery. */}
+      {(desktopHighlightImages.length > 0 || mobileHighlightImages.length > 0) && (
         <section className="w-full overflow-hidden bg-white">
-
           <div className="mx-auto w-full max-w-[1234px]">
-
-            <div className="w-full px-0 pb-6 pt-12 md:px-0 md:pb-8 md:pt-14">
-
-              <div className="mb-6 px-10 text-left">
-
-                <h2
-                  className="text-[24px] font-semibold leading-[1.15] tracking-[-0.035em] text-[#1D1D1F] sm:text-[28px]"
-                  style={{
-                    fontFamily:
-                      '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
-                  }}
-                >
-                  Get the highlights.
-                </h2>
-
-              </div>
-
+            <div className="px-6 pb-7 pt-14 sm:px-8 sm:pb-9 sm:pt-16 md:px-10 md:pb-10 md:pt-20">
+              <h2
+                className="text-[30px] font-semibold leading-[1.08] tracking-[-0.045em] text-[#1D1D1F] sm:text-[36px] md:text-[44px]"
+                style={{
+                  fontFamily:
+                    '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                }}
+              >
+                Get the highlights.
+              </h2>
             </div>
 
             <div
               ref={lifestyleGalleryRef}
-              className="mx-auto flex w-full max-w-[1234px] flex-col gap-0"
+              className="mx-auto flex w-full max-w-[1234px] flex-col gap-4 px-4 sm:gap-6 sm:px-6 md:gap-8 md:px-0"
             >
               <style>{`
                 [data-lifestyle-scroll-zoom] {
@@ -2700,44 +2871,428 @@ function ProductPage() {
                 }
               `}</style>
 
-                {/* Mobile: Admin-uploaded Mobile Gallery takes priority. */}
-                {realLifeMobileImages.map((image: any, index: number) => (
-                  <div
+              {/* Mobile: swipeable gallery using only Admin Media Library > Lifestyle images. */}
+              <div
+                className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 md:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                onScroll={(event) => {
+                  const container = event.currentTarget;
+                  const firstCard = container.querySelector<HTMLElement>("article");
+                  const cardStep = firstCard ? firstCard.getBoundingClientRect().width + 12 : 1;
+                  setActiveHighlightIndex(
+                    Math.min(
+                      mobileHighlightImages.length - 1,
+                      Math.max(0, Math.round(container.scrollLeft / cardStep)),
+                    ),
+                  );
+                }}
+              >
+                {mobileHighlightImages.map((image: any, index: number) => (
+                  <article
                     key={`mobile-real-life-${image.id ?? index}-${image.image_url}`}
-                    className="relative mx-3 block aspect-[3/4] w-[calc(100%-1.5rem)] min-w-0 overflow-hidden rounded-none bg-white shadow-none ring-0 md:hidden"
+                    className="relative aspect-[3/4] w-[92vw] max-w-[420px] shrink-0 snap-start overflow-hidden rounded-[20px] bg-[#F5F5F5]"
                   >
                     <img
                       src={image.image_url}
-                      alt={`${product.name} in real life ${index + 1}`}
+                      alt={`${product.name} highlight ${index + 1}`}
                       data-lifestyle-scroll-zoom
                       className="absolute inset-0 block h-full w-full max-w-none object-contain object-center"
                       loading="lazy"
                     />
-                  </div>
+                    <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-medium tabular-nums text-white">
+                      {index + 1} / {mobileHighlightImages.length}
+                    </span>
+                  </article>
                 ))}
+              </div>
 
-                {/* Desktop retains the existing Lifestyle gallery. */}
-                {lifestyleImages.map((image: any, index: number) => (
-                  <div
-                    key={`desktop-lifestyle-${image.id ?? index}-${image.image_url}`}
-                    className="relative hidden mx-3 aspect-[4/5] w-[calc(100%-1.5rem)] min-w-0 overflow-hidden rounded-none bg-white shadow-none ring-0 md:mx-0 md:block md:aspect-auto md:w-full"
+              {/* Mobile highlight pagination — synced with the swipe gallery. */}
+              {mobileHighlightImages.length > 1 && (
+                <div className="flex justify-center pb-2 md:hidden">
+                  <div className="flex h-[44px] items-center justify-center gap-[12px] rounded-full bg-[#F0F0F4] px-[19px]">
+                    {mobileHighlightImages.map((_: any, index: number) => (
+                      <button
+                        key={`highlight-page-${index}`}
+                        type="button"
+                        aria-label={`Go to highlight ${index + 1}`}
+                        aria-current={activeHighlightIndex === index ? "true" : undefined}
+                        onClick={() => {
+                          const container = lifestyleGalleryRef.current?.querySelector<HTMLElement>(
+                            ".snap-x.snap-mandatory",
+                          );
+                          const firstCard = container?.querySelector<HTMLElement>("article");
+                          if (!container || !firstCard) return;
+                          const cardStep = firstCard.getBoundingClientRect().width + 12;
+                          container.scrollTo({ left: cardStep * index, behavior: "smooth" });
+                          setActiveHighlightIndex(index);
+                        }}
+                        className={`h-[6px] shrink-0 rounded-full transition-all duration-200 ${
+                          activeHighlightIndex === index
+                            ? "w-[25px] bg-[#252525]"
+                            : "w-[6px] bg-[#777777]/75"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Desktop: large editorial carousel with centered pagination controls. */}
+              <div
+                className="desktop-highlight-scroll hidden md:flex md:w-full md:gap-5 md:overflow-x-auto md:overscroll-x-contain md:snap-x md:snap-mandatory md:pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                style={{ scrollPaddingInline: "6vw" }}
+                onScroll={(event) => {
+                  const container = event.currentTarget;
+                  const cards = Array.from(container.querySelectorAll<HTMLElement>("article"));
+                  if (!cards.length) return;
+                  const center = container.scrollLeft + container.clientWidth / 2;
+                  let closestIndex = 0;
+                  let closestDistance = Number.POSITIVE_INFINITY;
+                  cards.forEach((card, index) => {
+                    const cardCenter = card.offsetLeft + card.offsetWidth / 2;
+                    const distance = Math.abs(cardCenter - center);
+                    if (distance < closestDistance) {
+                      closestDistance = distance;
+                      closestIndex = index;
+                    }
+                  });
+                  setActiveHighlightIndex(closestIndex);
+                }}
+              >
+                <div className="shrink-0" aria-hidden="true" style={{ width: "6vw" }} />
+                {desktopHighlightImages.map((image: any, index: number) => (
+                  <article
+                    key={`desktop-highlight-${image.id ?? index}-${image.image_url}`}
+                    className="relative aspect-[1200/680] w-[88vw] min-w-[760px] max-w-[1200px] shrink-0 snap-center overflow-hidden rounded-[28px] bg-white"
                   >
                     <img
                       src={image.image_url}
-                      alt={`${product.name} lifestyle ${index + 1}`}
+                      alt={`${product.name} highlight ${index + 1}`}
                       data-lifestyle-scroll-zoom
-                      className="absolute inset-0 block h-full w-full max-w-none object-cover object-center md:static md:h-auto md:object-contain"
+                      className="absolute inset-0 block h-full w-full max-w-none object-cover object-center"
+                      loading="lazy"
+                    />
+                    <span className="absolute bottom-4 right-4 rounded-full bg-black/60 px-3 py-1.5 text-[11px] font-medium tabular-nums text-white">
+                      {index + 1} / {desktopHighlightImages.length}
+                    </span>
+                  </article>
+                ))}
+                <div className="shrink-0" aria-hidden="true" style={{ width: "6vw" }} />
+              </div>
+
+              {/* Desktop pagination pill and play control, matching the reference layout. */}
+              {desktopHighlightImages.length > 1 && (
+                <div className="hidden md:flex items-center justify-center gap-4 pb-2 pt-2">
+                  <div className="flex h-[56px] items-center justify-center gap-[14px] rounded-full bg-[#F0F0F4] px-[24px]">
+                    {desktopHighlightImages.map((_: any, index: number) => (
+                      <button
+                        key={`desktop-highlight-page-${index}`}
+                        type="button"
+                        aria-label={`Go to highlight ${index + 1}`}
+                        aria-current={activeHighlightIndex === index ? "true" : undefined}
+                        onClick={() => {
+                          const container = lifestyleGalleryRef.current?.querySelector<HTMLElement>(".desktop-highlight-scroll");
+                          const cards = container ? Array.from(container.querySelectorAll<HTMLElement>("article")) : [];
+                          const card = cards[index];
+                          if (!container || !card) return;
+                          container.scrollTo({ left: card.offsetLeft - container.offsetLeft, behavior: "smooth" });
+                          setActiveHighlightIndex(index);
+                        }}
+                        className={`h-[8px] shrink-0 rounded-full transition-all duration-200 ${
+                          activeHighlightIndex === index ? "w-[48px] bg-[#6E6E73]" : "w-[8px] bg-[#777777]/75"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={isDesktopHighlightPlaying ? "Pause highlights" : "Play highlights"}
+                    onClick={() => setIsDesktopHighlightPlaying((playing) => !playing)}
+                    className="flex h-[56px] w-[56px] items-center justify-center rounded-full bg-[#F0F0F4] text-[#1D1D1F] transition-colors hover:bg-[#E5E5EA]"
+                  >
+                    {isDesktopHighlightPlaying ? (
+                      <span className="flex items-center gap-[4px]" aria-hidden="true">
+                        <span className="h-[16px] w-[4px] rounded-sm bg-current" />
+                        <span className="h-[16px] w-[4px] rounded-sm bg-current" />
+                      </span>
+                    ) : (
+                      <svg viewBox="0 0 20 20" className="h-[18px] w-[18px] fill-current" aria-hidden="true">
+                        <path d="M5 3.8c0-.8.9-1.3 1.6-.9l10 6.1c.7.4.7 1.5 0 1.9l-10 6.1c-.7.4-1.6-.1-1.6-.9V3.8Z" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
+              )}
+
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* BRAND STORY — independent R2 images with editable HTML copy from Admin. */}
+      {brandStoryImages.length > 0 && (
+        <section className="w-full overflow-hidden bg-white">
+          <div className="mx-auto w-full max-w-[1100px]">
+            {/* First Brand Story image: full width above the copy. */}
+            <div className="relative w-full overflow-hidden">
+              <img
+                src={brandStoryImages[0].image_url}
+                alt={`${product.name} Brand Story`}
+                className="block h-auto w-full object-contain object-center"
+                loading="lazy"
+              />
+            </div>
+
+            {/* Editable HTML copy, centered between the two images. */}
+            <div className="mx-auto max-w-[650px] px-6 py-9 text-center sm:py-14 md:py-16">
+              <h2
+                className="mx-auto max-w-[560px] text-[36px] font-semibold leading-[1.02] tracking-[-0.055em] text-[#1D1D1F] sm:text-[48px] md:text-[56px]"
+                style={{ fontFamily: '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif' }}
+              >
+                {product.brand_story_headline || "Power your everyday."}
+              </h2>
+              <p className="mx-auto mt-4 max-w-[500px] whitespace-pre-line text-[14px] font-medium leading-[1.55] text-[#424245] sm:mt-5 sm:text-[17px]">
+                {product.brand_story_description || `Meet ${product.name} — thoughtfully designed to make staying powered simpler, wherever the day takes you.`}
+              </p>
+              {product.brand_story_button_text && product.brand_story_button_url && (
+                <a
+                  href={product.brand_story_button_url}
+                  className="mt-5 inline-flex min-h-[42px] items-center justify-center rounded-full border border-[#777] px-6 text-[13px] font-medium text-[#252525] transition-colors hover:bg-[#252525] hover:text-white sm:mt-6"
+                >
+                  {product.brand_story_button_text}
+                </a>
+              )}
+            </div>
+
+            {/* Second image: full width directly below the CTA. */}
+            {brandStoryImages.slice(1).map((image: any, index: number) => (
+              <div
+                key={`brand-story-bottom-${image.id ?? index}`}
+                className="relative w-full overflow-hidden"
+              >
+                <img
+                  src={image.image_url}
+                  alt={`${product.name} Brand Story detail ${index + 2}`}
+                  className="block h-auto w-full object-contain object-center"
+                  loading="lazy"
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* TAKE A CLOSER LOOK — selecting a feature swaps the main image in place. */}
+      {closerLookData.image_url && closerLookData.features.length > 0 && (
+        <section className="bg-white px-4 py-10 md:hidden">
+          <div className="mx-auto max-w-[560px]">
+            <h2 className="text-[27px] font-semibold leading-[1.08] tracking-[-0.045em] text-[#252525]">Take a Closer Look.</h2>
+            <p className="mt-2 text-[12px] leading-5 text-[#777]">Tap a feature to explore the details.</p>
+            {(() => {
+              const activeFeature = activeCloserLookIndex >= 0
+                ? closerLookData.features[activeCloserLookIndex]
+                : null;
+              const displayedImage = activeFeature?.image_url || closerLookData.image_url;
+              return (
+                <>
+                  <div className="relative mt-4 flex h-[370px] w-full items-center justify-center overflow-hidden bg-white">
+                    <img
+                      key={displayedImage}
+                      src={displayedImage}
+                      alt={activeFeature?.title || `${product.name} detailed view`}
+                      className="block h-[92%] w-[88%] object-contain object-center transition-opacity duration-300"
+                      loading="lazy"
+                    />
+                    {closerLookData.features.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label="Previous feature"
+                          onClick={() => setActiveCloserLookIndex((current) =>
+                            current <= 0 ? closerLookData.features.length - 1 : current - 1
+                          )}
+                          className="absolute left-0 top-1/2 z-10 grid h-9 w-7 -translate-y-1/2 place-items-center rounded-r-full border border-[#E5E5E5] bg-white/90 text-[#252525] shadow-sm transition active:scale-95"
+                        >
+                          <ChevronLeft className="h-5 w-5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Next feature"
+                          onClick={() => setActiveCloserLookIndex((current) =>
+                            current < 0 || current >= closerLookData.features.length - 1 ? 0 : current + 1
+                          )}
+                          className="absolute right-0 top-1/2 z-10 grid h-9 w-7 -translate-y-1/2 place-items-center rounded-l-full border border-[#E5E5E5] bg-white/90 text-[#252525] shadow-sm transition active:scale-95"
+                        >
+                          <ChevronRight className="h-5 w-5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {activeFeature?.description && (
+                    <div className="mt-3 rounded-2xl border border-[#EAEAEA] bg-white px-4 py-3 shadow-sm">
+                      <h3 className="text-[13px] font-semibold leading-snug text-[#252525]">
+                        {activeFeature.title || `Feature ${activeCloserLookIndex + 1}`}
+                      </h3>
+                      <p className="mt-1 whitespace-pre-line text-[11px] leading-[1.55] text-[#555]">
+                        {activeFeature.description}
+                      </p>
+                    </div>
+                  )}
+                  <div className="-mx-4 mt-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {closerLookData.features.map((feature: any, index: number) => {
+                      const isActive = activeCloserLookIndex === index;
+                      return (
+                        <button
+                          key={feature.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setActiveCloserLookIndex(isActive ? -1 : index)}
+                          className={`inline-flex min-h-12 shrink-0 snap-start items-center gap-2 rounded-full px-4 text-[12px] font-medium transition-colors ${isActive ? "bg-[#252525] text-white" : "bg-[#F1F1F3] text-[#252525] active:bg-[#E5E5E7]"}`}
+                        >
+                          <span className={`grid h-5 w-5 place-items-center rounded-full border text-[15px] leading-none ${isActive ? "border-white/80" : "border-[#777]"}`}>{isActive ? "−" : "+"}</span>
+                          <span>{feature.title || `Feature ${index + 1}`}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </section>
+      )}
+
+
+      {/* TAKE A CLOSER LOOK — desktop only. Mobile implementation above is intentionally untouched. */}
+      {closerLookData.image_url && closerLookData.features.length > 0 && (
+        <section className="hidden w-full bg-white py-14 md:block lg:py-20">
+          <div className="mx-auto w-full max-w-[1180px] px-8">
+            <div className="mb-8">
+              <h2 className="text-[38px] font-semibold leading-[1.05] tracking-[-0.05em] text-[#252525] lg:text-[44px]">
+                Take a Closer Look.
+              </h2>
+            </div>
+            {(() => {
+              const activeFeature = activeCloserLookIndex >= 0
+                ? closerLookData.features[activeCloserLookIndex]
+                : null;
+              const displayedImage = activeFeature?.image_url || closerLookData.image_url;
+
+              return (
+                <div className="grid min-h-[560px] w-full grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)] overflow-hidden rounded-[22px] bg-white lg:min-h-[610px]">
+                  {/* LEFT: product image */}
+                  <div className="relative min-h-[560px] overflow-hidden bg-white lg:min-h-[610px]">
+                    <img
+                      key={displayedImage}
+                      src={displayedImage}
+                      alt={activeFeature?.title || `${product.name} detailed view`}
+                      className="absolute inset-0 h-full w-full object-contain object-center transition-opacity duration-300"
                       loading="lazy"
                     />
                   </div>
-                ))}
 
-              </div>
+                  {/* RIGHT: feature titles and expandable descriptions */}
+                  <div className="relative z-10 flex flex-col justify-center gap-3 bg-[#F4F4F6] px-8 py-10 lg:px-12">
+                    {closerLookData.features.map((feature: any, index: number) => {
+                      const isActive = activeCloserLookIndex === index;
+                      return (
+                        <div key={feature.id || index} className="w-full">
+                          <button
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => setActiveCloserLookIndex(isActive ? -1 : index)}
+                            className={`flex min-h-[48px] w-fit max-w-full items-center gap-3 rounded-full px-5 py-3 text-left text-[15px] font-medium shadow-sm transition-colors ${
+                              isActive
+                                ? "bg-white text-[#252525]"
+                                : "bg-white/65 text-[#252525] hover:bg-white"
+                            }`}
+                          >
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-[#777] text-[15px] leading-none">
+                              {isActive ? "−" : "+"}
+                            </span>
+                            <span>{feature.title || `Feature ${index + 1}`}</span>
+                          </button>
 
+                          {isActive && feature.description && (
+                            <div className="ml-9 mt-3 max-w-[420px] rounded-[22px] border border-white/60 bg-white/80 px-5 py-4 text-[#252525] shadow-sm backdrop-blur-xl">
+                              <p className="whitespace-pre-line text-[14px] leading-[1.6]">
+                                {feature.description}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
-
         </section>
+      )}
 
+      {/* PERFORMANCE — content and images are managed independently from Admin. */}
+      {(performanceContent.headline || performanceContent.description || performanceContent.items.length > 0) && (
+        <section className="w-full overflow-hidden bg-white py-12 sm:py-16 md:py-20">
+          <div className="mx-auto w-full max-w-[1100px] px-5 sm:px-8">
+            <header className="mx-auto max-w-[760px]">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#777]">
+                {performanceContent.eyebrow}
+              </p>
+              {performanceContent.headline && (
+                <h2 className="mt-3 max-w-[680px] text-[36px] font-semibold leading-[1.02] tracking-[-0.055em] text-[#1D1D1F] sm:text-[48px] md:text-[58px]">
+                  {performanceContent.headline}
+                </h2>
+              )}
+              {performanceContent.description && (
+                <p className="mt-4 max-w-[620px] whitespace-pre-line text-[15px] font-medium leading-[1.55] text-[#424245] sm:text-[18px]">
+                  {performanceContent.description}
+                </p>
+              )}
+            </header>
+
+            {performanceContent.items.length > 0 && (
+              <div className="mt-9 space-y-14 sm:mt-12 sm:space-y-20">
+                {performanceContent.items.map((item: any, index: number) => {
+                  const reverse = index % 2 === 1;
+                  return (
+                    <article
+                      key={item.id}
+                      className={`grid items-center gap-6 sm:gap-9 md:grid-cols-2 ${reverse ? "md:[&>div:first-child]:order-2" : ""}`}
+                    >
+                      <div className="min-w-0 px-1 sm:px-2">
+                        {item.eyebrow && (
+                          <p className="text-[12px] font-semibold tracking-[0.02em] text-[#777]">
+                            {item.eyebrow}
+                          </p>
+                        )}
+                        {item.headline && (
+                          <h3 className="mt-2 text-[28px] font-semibold leading-[1.06] tracking-[-0.045em] text-[#1D1D1F] sm:text-[36px]">
+                            {item.headline}
+                          </h3>
+                        )}
+                        {item.description && (
+                          <p className="mt-3 whitespace-pre-line text-[14px] leading-[1.6] text-[#424245] sm:text-[16px]">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+                      {item.image_url && (
+                        <div className="min-w-0 overflow-hidden bg-transparent">
+                          <img
+                            src={item.image_url}
+                            alt={`${product.name} ${item.headline || `performance highlight ${index + 1}`}`}
+                            className="block h-auto max-h-[560px] w-full object-contain object-center"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
 {/* DESKTOP SPECS + INCLUDED IN THE BOX */}
@@ -2826,7 +3381,7 @@ function ProductPage() {
       </section>
 
       {/* MOBILE PRODUCT SPECIFICATIONS */}
-      <section className="bg-white px-4 py-7 sm:px-6 lg:hidden">
+      <section className="bg-white px-4 py-8 sm:px-6 lg:hidden">
         <div className="mx-auto w-full max-w-[560px]">
           <h2 className="mb-4 text-[22px] font-semibold leading-tight tracking-[-0.035em] text-black">
             Specs
@@ -2923,16 +3478,127 @@ function ProductPage() {
         </section>
       )}
 
+      {/* US WAREHOUSE NETWORK — markers are placed directly on the US map */}
+      <section className="bg-white px-3 py-10 sm:px-6 lg:px-8 lg:py-14">
+        <div className="mx-auto w-full max-w-[1080px]">
+          <div className="mb-6 text-center">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#777]">
+              US FULFILLMENT NETWORK
+            </p>
+            <h2 className="text-[25px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[30px]">
+              Our US Warehouses
+            </h2>
+            <p className="mx-auto mt-2 max-w-[520px] text-[13px] leading-6 text-[#666]">
+              Two warehouse locations across the United States.
+            </p>
+          </div>
+
+          <div className="mx-auto w-full max-w-[1120px] overflow-hidden">
+            <svg
+              viewBox="0 0 1078 750"
+              role="img"
+              aria-labelledby="us-warehouse-map-title"
+              className="relative -ml-[15%] block h-auto w-[130%] max-w-none sm:-ml-[6%] sm:w-[112%]"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <title id="us-warehouse-map-title">INFIBETTER warehouse locations in Texas and Virginia</title>
+              <g fill="#C8C8C8" stroke="#FFFFFF" strokeWidth="4.5" strokeLinejoin="round">
+                <path d="M 755.0,580.0 L 757.0,586.0 L 772.0,585.0 L 787.0,588.0 L 798.0,593.0 L 804.0,598.0 L 825.0,588.0 L 830.0,588.0 L 856.0,600.0 L 865.0,609.0 L 870.0,638.0 L 885.0,666.0 L 892.0,672.0 L 897.0,679.0 L 900.0,687.0 L 905.0,691.0 L 911.0,692.0 L 914.0,695.0 L 920.0,707.0 L 931.0,704.0 L 935.0,705.0 L 936.0,678.0 L 932.0,668.0 L 929.0,654.0 L 913.0,623.0 L 912.0,612.0 L 903.0,604.0 L 892.0,590.0 L 886.0,579.0 L 880.0,562.0 L 873.0,563.0 L 875.0,570.0 L 874.0,577.0 L 871.0,577.0 L 862.0,570.0 L 810.0,578.0 L 807.0,575.0 L 806.0,571.0 L 802.0,570.0 Z" />
+<path d="M 606.0,541.0 L 606.0,560.0 L 615.0,572.0 L 619.0,584.0 L 617.0,622.0 L 632.0,620.0 L 652.0,625.0 L 651.0,620.0 L 653.0,618.0 L 657.0,618.0 L 670.0,622.0 L 674.0,626.0 L 675.0,630.0 L 685.0,633.0 L 685.0,631.0 L 690.0,627.0 L 698.0,630.0 L 699.0,624.0 L 703.0,621.0 L 707.0,621.0 L 717.0,629.0 L 709.0,622.0 L 712.0,610.0 L 707.0,612.0 L 702.0,610.0 L 689.0,611.0 L 686.0,608.0 L 688.0,601.0 L 691.0,598.0 L 701.0,598.0 L 699.0,586.0 L 674.0,588.0 L 658.0,587.0 L 657.0,575.0 L 668.0,557.0 L 667.0,548.0 L 662.0,536.0 Z" />
+<path d="M 718.0,474.0 L 680.0,479.0 L 666.0,507.0 L 666.0,533.0 L 673.0,549.0 L 673.0,559.0 L 663.0,574.0 L 663.0,583.0 L 701.0,580.0 L 704.0,583.0 L 707.0,596.0 L 716.0,594.0 L 728.0,594.0 L 723.0,576.0 L 721.0,562.0 L 721.0,530.0 L 718.0,508.0 Z" />
+<path d="M 774.0,465.0 L 762.0,466.0 L 723.0,474.0 L 723.0,501.0 L 727.0,537.0 L 726.0,556.0 L 728.0,573.0 L 733.0,593.0 L 737.0,592.0 L 738.0,586.0 L 740.0,584.0 L 743.0,584.0 L 746.0,589.0 L 752.0,588.0 L 748.0,580.0 L 748.0,578.0 L 752.0,575.0 L 803.0,565.0 L 799.0,556.0 L 799.0,531.0 L 790.0,515.0 Z" />
+<path d="M 779.0,464.0 L 795.0,513.0 L 804.0,529.0 L 804.0,554.0 L 809.0,563.0 L 811.0,571.0 L 815.0,572.0 L 860.0,564.0 L 869.0,568.0 L 868.0,559.0 L 870.0,557.0 L 880.0,557.0 L 880.0,542.0 L 885.0,527.0 L 880.0,522.0 L 871.0,498.0 L 847.0,481.0 L 834.0,469.0 L 826.0,465.0 L 822.0,461.0 L 824.0,454.0 Z" />
+<path d="M 412.0,454.0 L 411.0,573.0 L 408.0,575.0 L 333.0,575.0 L 333.0,577.0 L 342.0,583.0 L 348.0,589.0 L 348.0,592.0 L 367.0,611.0 L 374.0,626.0 L 375.0,634.0 L 401.0,652.0 L 404.0,650.0 L 412.0,635.0 L 422.0,627.0 L 428.0,629.0 L 447.0,630.0 L 450.0,633.0 L 450.0,635.0 L 462.0,646.0 L 488.0,684.0 L 492.0,695.0 L 492.0,703.0 L 500.0,719.0 L 529.0,731.0 L 540.0,732.0 L 543.0,729.0 L 534.0,713.0 L 534.0,698.0 L 538.0,686.0 L 543.0,677.0 L 556.0,663.0 L 581.0,647.0 L 597.0,631.0 L 612.0,623.0 L 613.0,581.0 L 610.0,574.0 L 603.0,566.0 L 600.0,558.0 L 601.0,526.0 L 590.0,525.0 L 578.0,518.0 L 564.0,519.0 L 547.0,525.0 L 542.0,518.0 L 537.0,522.0 L 533.0,523.0 L 520.0,523.0 L 509.0,516.0 L 495.0,516.0 L 491.0,514.0 L 487.0,509.0 L 483.0,510.0 L 476.0,507.0 L 470.0,501.0 L 470.0,454.0 Z" />
+<path d="M 833.0,450.0 L 828.0,459.0 L 839.0,466.0 L 847.0,474.0 L 876.0,496.0 L 883.0,516.0 L 887.0,522.0 L 902.0,501.0 L 917.0,486.0 L 918.0,474.0 L 925.0,461.0 L 903.0,441.0 L 882.0,445.0 L 875.0,443.0 L 873.0,441.0 L 858.0,440.0 L 848.0,442.0 Z" />
+<path d="M 674.0,439.0 L 600.0,448.0 L 588.0,451.0 L 594.0,490.0 L 594.0,519.0 L 605.0,521.0 L 606.0,535.0 L 661.0,530.0 L 661.0,505.0 L 677.0,473.0 L 683.0,454.0 L 683.0,451.0 L 673.0,451.0 L 671.0,449.0 Z" />
+<path d="M 589.0,518.0 L 588.0,485.0 L 584.0,464.0 L 581.0,433.0 L 553.0,436.0 L 467.0,441.0 L 436.0,441.0 L 429.0,439.0 L 412.0,439.0 L 412.0,448.0 L 472.0,448.0 L 475.0,451.0 L 475.0,499.0 L 483.0,504.0 L 491.0,504.0 L 493.0,509.0 L 495.0,510.0 L 512.0,511.0 L 519.0,517.0 L 534.0,517.0 L 539.0,513.0 L 543.0,512.0 L 546.0,514.0 L 548.0,519.0 L 550.0,519.0 L 561.0,514.0 L 576.0,512.0 Z" />
+<path d="M 288.0,433.0 L 279.0,583.0 L 291.0,584.0 L 291.0,579.0 L 295.0,575.0 L 327.0,575.0 L 328.0,571.0 L 331.0,569.0 L 406.0,570.0 L 406.0,438.0 Z" />
+<path d="M 186.0,421.0 L 184.0,437.0 L 178.0,446.0 L 172.0,447.0 L 167.0,472.0 L 172.0,480.0 L 172.0,486.0 L 176.0,491.0 L 176.0,495.0 L 163.0,508.0 L 164.0,513.0 L 158.0,518.0 L 159.0,526.0 L 161.0,526.0 L 164.0,529.0 L 164.0,532.0 L 156.0,540.0 L 228.0,580.0 L 273.0,583.0 L 276.0,551.0 L 282.0,433.0 Z" />
+<path d="M 844.0,404.0 L 810.0,413.0 L 693.0,433.0 L 689.0,453.0 L 682.0,473.0 L 718.0,469.0 L 769.0,459.0 L 800.0,454.0 L 802.0,444.0 L 828.0,422.0 L 842.0,413.0 Z" />
+<path d="M 977.0,389.0 L 973.0,382.0 L 964.0,374.0 L 851.0,402.0 L 846.0,417.0 L 829.0,428.0 L 807.0,446.0 L 805.0,453.0 L 826.0,448.0 L 839.0,440.0 L 852.0,435.0 L 873.0,435.0 L 880.0,439.0 L 887.0,439.0 L 903.0,435.0 L 908.0,438.0 L 927.0,456.0 L 930.0,454.0 L 940.0,456.0 L 943.0,443.0 L 949.0,433.0 L 959.0,425.0 L 966.0,423.0 L 978.0,408.0 L 979.0,400.0 Z" />
+<path d="M 568.0,355.0 L 552.0,354.0 L 498.0,358.0 L 433.0,360.0 L 433.0,435.0 L 478.0,435.0 L 580.0,428.0 L 576.0,374.0 L 573.0,374.0 L 570.0,370.0 L 567.0,359.0 Z" />
+<path d="M 835.0,378.0 L 819.0,359.0 L 812.0,353.0 L 792.0,356.0 L 777.0,351.0 L 773.0,356.0 L 767.0,360.0 L 768.0,365.0 L 766.0,370.0 L 755.0,383.0 L 747.0,382.0 L 735.0,393.0 L 722.0,395.0 L 710.0,407.0 L 714.0,413.0 L 714.0,416.0 L 699.0,419.0 L 695.0,427.0 L 805.0,408.0 Z" />
+<path d="M 961.0,369.0 L 945.0,354.0 L 933.0,354.0 L 922.0,351.0 L 911.0,346.0 L 903.0,338.0 L 901.0,338.0 L 878.0,353.0 L 873.0,374.0 L 869.0,378.0 L 852.0,387.0 L 838.0,382.0 L 815.0,405.0 Z" />
+<path d="M 558.0,337.0 L 568.0,349.0 L 573.0,350.0 L 576.0,354.0 L 573.0,358.0 L 575.0,368.0 L 581.0,371.0 L 585.0,426.0 L 588.0,444.0 L 679.0,433.0 L 681.0,435.0 L 681.0,438.0 L 678.0,443.0 L 678.0,446.0 L 685.0,445.0 L 688.0,430.0 L 692.0,420.0 L 686.0,413.0 L 682.0,403.0 L 665.0,387.0 L 664.0,381.0 L 669.0,374.0 L 664.0,372.0 L 657.0,372.0 L 641.0,356.0 L 639.0,352.0 L 637.0,335.0 L 633.0,330.0 L 630.0,329.0 L 595.0,334.0 Z" />
+<path d="M 297.0,322.0 L 289.0,411.0 L 289.0,428.0 L 338.0,429.0 L 426.0,434.0 L 428.0,433.0 L 427.0,329.0 L 383.0,329.0 Z" />
+<path d="M 915.0,319.0 L 907.0,334.0 L 913.0,341.0 L 932.0,348.0 L 946.0,349.0 L 947.0,339.0 L 942.0,331.0 Z" />
+<path d="M 909.0,319.0 L 892.0,323.0 L 886.0,323.0 L 880.0,319.0 L 877.0,307.0 L 859.0,312.0 L 854.0,312.0 L 852.0,307.0 L 849.0,320.0 L 837.0,328.0 L 837.0,334.0 L 835.0,337.0 L 830.0,338.0 L 830.0,351.0 L 824.0,358.0 L 841.0,377.0 L 851.0,381.0 L 868.0,372.0 L 873.0,351.0 L 878.0,346.0 L 903.0,331.0 Z" />
+<path d="M 939.0,290.0 L 883.0,305.0 L 885.0,317.0 L 892.0,317.0 L 915.0,312.0 L 940.0,324.0 Z" />
+<path d="M 946.0,287.0 L 946.0,325.0 L 952.0,323.0 L 958.0,328.0 L 960.0,333.0 L 961.0,344.0 L 961.0,338.0 L 965.0,331.0 L 964.0,311.0 L 952.0,300.0 L 948.0,288.0 Z" />
+<path d="M 204.0,283.0 L 187.0,415.0 L 283.0,427.0 L 291.0,322.0 L 256.0,319.0 L 253.0,316.0 L 256.0,291.0 Z" />
+<path d="M 763.0,280.0 L 725.0,285.0 L 715.0,290.0 L 719.0,324.0 L 718.0,357.0 L 721.0,362.0 L 718.0,391.0 L 734.0,387.0 L 746.0,376.0 L 754.0,377.0 L 762.0,366.0 L 763.0,356.0 L 772.0,350.0 Z" />
+<path d="M 396.0,276.0 L 395.0,323.0 L 431.0,324.0 L 433.0,327.0 L 433.0,354.0 L 484.0,353.0 L 560.0,348.0 L 554.0,342.0 L 549.0,334.0 L 549.0,318.0 L 543.0,307.0 L 536.0,287.0 L 530.0,286.0 L 528.0,282.0 L 515.0,278.0 L 511.0,278.0 L 506.0,282.0 L 503.0,282.0 L 494.0,274.0 L 397.0,274.0 Z" />
+<path d="M 699.0,270.0 L 655.0,278.0 L 660.0,288.0 L 659.0,300.0 L 656.0,303.0 L 648.0,307.0 L 648.0,318.0 L 642.0,334.0 L 645.0,352.0 L 656.0,362.0 L 658.0,366.0 L 664.0,366.0 L 674.0,371.0 L 675.0,374.0 L 670.0,384.0 L 686.0,399.0 L 690.0,409.0 L 695.0,415.0 L 706.0,411.0 L 703.0,406.0 L 703.0,402.0 L 713.0,390.0 L 715.0,362.0 L 712.0,355.0 L 714.0,330.0 L 710.0,288.0 L 701.0,276.0 Z" />
+<path d="M 92.0,261.0 L 74.0,339.0 L 163.0,465.0 L 168.0,443.0 L 172.0,440.0 L 175.0,441.0 L 179.0,434.0 L 198.0,282.0 Z" />
+<path d="M 840.0,257.0 L 837.0,258.0 L 826.0,269.0 L 803.0,280.0 L 796.0,279.0 L 790.0,276.0 L 768.0,279.0 L 776.0,342.0 L 778.0,345.0 L 789.0,350.0 L 800.0,350.0 L 812.0,347.0 L 819.0,353.0 L 824.0,351.0 L 824.0,336.0 L 828.0,332.0 L 832.0,332.0 L 832.0,326.0 L 845.0,316.0 L 848.0,302.0 L 848.0,285.0 Z" />
+<path d="M 631.0,252.0 L 536.0,261.0 L 539.0,266.0 L 540.0,273.0 L 534.0,281.0 L 539.0,282.0 L 543.0,289.0 L 549.0,307.0 L 554.0,316.0 L 555.0,332.0 L 624.0,324.0 L 633.0,324.0 L 638.0,329.0 L 643.0,315.0 L 642.0,306.0 L 645.0,302.0 L 654.0,298.0 L 655.0,290.0 L 647.0,277.0 L 636.0,269.0 Z" />
+<path d="M 961.0,240.0 L 954.0,241.0 L 951.0,257.0 L 963.0,265.0 L 962.0,270.0 L 953.0,283.0 L 957.0,297.0 L 966.0,293.0 L 969.0,294.0 L 972.0,282.0 L 973.0,258.0 L 968.0,258.0 L 965.0,255.0 L 968.0,241.0 Z" />
+<path d="M 12.0,236.0 L 12.0,253.0 L 0.0,272.0 L 0.0,281.0 L 5.0,298.0 L 4.0,329.0 L 19.0,364.0 L 19.0,376.0 L 27.0,383.0 L 29.0,388.0 L 24.0,403.0 L 40.0,447.0 L 39.0,461.0 L 42.0,463.0 L 47.0,463.0 L 56.0,466.0 L 66.0,478.0 L 71.0,481.0 L 77.0,481.0 L 80.0,483.0 L 89.0,496.0 L 105.0,528.0 L 155.0,533.0 L 157.0,531.0 L 153.0,525.0 L 153.0,516.0 L 158.0,511.0 L 159.0,504.0 L 170.0,493.0 L 167.0,488.0 L 167.0,482.0 L 162.0,473.0 L 69.0,341.0 L 69.0,334.0 L 86.0,260.0 Z" />
+<path d="M 1001.0,230.0 L 991.0,234.0 L 979.0,243.0 L 976.0,248.0 L 991.0,241.0 L 999.0,234.0 Z" />
+<path d="M 949.0,238.0 L 940.0,230.0 L 935.0,230.0 L 855.0,249.0 L 852.0,245.0 L 844.0,254.0 L 853.0,283.0 L 857.0,306.0 L 940.0,284.0 L 948.0,280.0 L 957.0,268.0 L 946.0,259.0 Z" />
+<path d="M 271.0,210.0 L 259.0,313.0 L 324.0,319.0 L 390.0,323.0 L 392.0,218.0 Z" />
+<path d="M 989.0,208.0 L 975.0,213.0 L 980.0,229.0 L 995.0,220.0 Z" />
+<path d="M 998.0,204.0 L 994.0,207.0 L 1000.0,218.0 L 1003.0,216.0 L 1001.0,204.0 Z" />
+<path d="M 399.0,197.0 L 397.0,268.0 L 494.0,268.0 L 497.0,269.0 L 504.0,276.0 L 511.0,272.0 L 515.0,272.0 L 530.0,277.0 L 535.0,271.0 L 529.0,260.0 L 529.0,257.0 L 535.0,254.0 L 528.0,209.0 L 524.0,203.0 L 524.0,197.0 Z" />
+<path d="M 1026.0,195.0 L 1014.0,188.0 L 1010.0,184.0 L 1013.0,174.0 L 1009.0,172.0 L 984.0,185.0 L 979.0,190.0 L 972.0,190.0 L 973.0,207.0 L 974.0,208.0 L 1001.0,197.0 L 1013.0,200.0 L 1018.0,197.0 Z" />
+<path d="M 749.0,172.0 L 745.0,172.0 L 741.0,175.0 L 741.0,182.0 L 737.0,185.0 L 738.0,194.0 L 732.0,198.0 L 729.0,195.0 L 724.0,203.0 L 724.0,214.0 L 722.0,220.0 L 726.0,232.0 L 727.0,241.0 L 733.0,256.0 L 733.0,264.0 L 727.0,279.0 L 785.0,271.0 L 791.0,254.0 L 791.0,244.0 L 794.0,240.0 L 797.0,240.0 L 796.0,233.0 L 785.0,213.0 L 779.0,216.0 L 772.0,225.0 L 769.0,226.0 L 765.0,223.0 L 765.0,216.0 L 771.0,198.0 L 771.0,190.0 L 767.0,182.0 Z" />
+<path d="M 612.0,168.0 L 612.0,182.0 L 601.0,193.0 L 606.0,197.0 L 606.0,215.0 L 634.0,240.0 L 640.0,265.0 L 650.0,273.0 L 655.0,273.0 L 698.0,264.0 L 695.0,221.0 L 698.0,207.0 L 694.0,215.0 L 690.0,214.0 L 686.0,209.0 L 686.0,205.0 L 689.0,198.0 L 687.0,183.0 L 685.0,181.0 L 666.0,176.0 L 654.0,175.0 L 642.0,171.0 L 638.0,168.0 L 633.0,167.0 L 629.0,163.0 L 629.0,161.0 Z" />
+<path d="M 946.0,132.0 L 920.0,144.0 L 905.0,169.0 L 909.0,172.0 L 910.0,182.0 L 912.0,186.0 L 898.0,200.0 L 879.0,204.0 L 862.0,211.0 L 868.0,219.0 L 868.0,223.0 L 858.0,236.0 L 858.0,243.0 L 935.0,224.0 L 941.0,224.0 L 953.0,234.0 L 971.0,236.0 L 975.0,233.0 L 968.0,209.0 L 966.0,186.0 Z" />
+<path d="M 47.0,124.0 L 31.0,173.0 L 16.0,203.0 L 14.0,209.0 L 14.0,220.0 L 10.0,229.0 L 91.0,256.0 L 143.0,266.0 L 149.0,236.0 L 156.0,216.0 L 156.0,211.0 L 153.0,207.0 L 153.0,199.0 L 154.0,196.0 L 162.0,189.0 L 171.0,172.0 L 166.0,160.0 L 160.0,160.0 L 141.0,154.0 L 104.0,153.0 L 77.0,146.0 L 67.0,147.0 L 63.0,144.0 L 63.0,133.0 L 60.0,127.0 Z" />
+<path d="M 977.0,119.0 L 952.0,130.0 L 971.0,184.0 L 978.0,184.0 L 976.0,173.0 L 976.0,161.0 L 971.0,145.0 L 971.0,139.0 L 978.0,132.0 Z" />
+<path d="M 985.0,111.0 L 982.0,111.0 L 981.0,113.0 L 983.0,120.0 L 983.0,135.0 L 976.0,142.0 L 981.0,158.0 L 983.0,180.0 L 1007.0,167.0 Z" />
+<path d="M 403.0,110.0 L 399.0,191.0 L 527.0,191.0 L 527.0,174.0 L 522.0,161.0 L 513.0,111.0 Z" />
+<path d="M 518.0,111.0 L 525.0,142.0 L 528.0,163.0 L 533.0,176.0 L 533.0,194.0 L 529.0,201.0 L 533.0,207.0 L 540.0,255.0 L 629.0,247.0 L 630.0,244.0 L 601.0,217.0 L 600.0,199.0 L 596.0,196.0 L 595.0,192.0 L 607.0,180.0 L 607.0,162.0 L 625.0,141.0 L 641.0,127.0 L 621.0,126.0 L 615.0,129.0 L 606.0,124.0 L 594.0,126.0 L 583.0,120.0 L 574.0,121.0 L 568.0,119.0 L 561.0,114.0 L 554.0,99.0 L 553.0,106.0 L 549.0,110.0 Z" />
+<path d="M 201.0,83.0 L 198.0,101.0 L 198.0,109.0 L 201.0,122.0 L 213.0,147.0 L 217.0,148.0 L 221.0,154.0 L 220.0,161.0 L 214.0,172.0 L 213.0,177.0 L 218.0,175.0 L 223.0,179.0 L 226.0,187.0 L 227.0,198.0 L 232.0,205.0 L 232.0,212.0 L 265.0,212.0 L 265.0,207.0 L 268.0,204.0 L 390.0,213.0 L 393.0,212.0 L 397.0,109.0 L 355.0,107.0 L 288.0,100.0 L 244.0,93.0 Z" />
+<path d="M 185.0,79.0 L 174.0,124.0 L 170.0,157.0 L 177.0,172.0 L 167.0,191.0 L 159.0,199.0 L 158.0,205.0 L 162.0,211.0 L 162.0,215.0 L 154.0,238.0 L 149.0,267.0 L 204.0,278.0 L 257.0,285.0 L 265.0,218.0 L 248.0,219.0 L 244.0,217.0 L 229.0,217.0 L 226.0,213.0 L 226.0,205.0 L 222.0,200.0 L 219.0,183.0 L 216.0,181.0 L 209.0,186.0 L 206.0,183.0 L 209.0,170.0 L 215.0,159.0 L 215.0,154.0 L 211.0,153.0 L 208.0,149.0 L 196.0,124.0 L 192.0,106.0 L 195.0,82.0 Z" />
+<path d="M 52.0,58.0 L 52.0,102.0 L 49.0,118.0 L 61.0,121.0 L 65.0,125.0 L 69.0,134.0 L 69.0,141.0 L 82.0,141.0 L 93.0,145.0 L 110.0,148.0 L 140.0,148.0 L 160.0,154.0 L 165.0,154.0 L 169.0,122.0 L 179.0,77.0 L 96.0,55.0 L 90.0,52.0 L 89.0,53.0 L 92.0,62.0 L 91.0,73.0 L 88.0,75.0 L 78.0,74.0 L 70.0,71.0 Z" />
+<path d="M 1006.0,36.0 L 1001.0,41.0 L 995.0,42.0 L 991.0,63.0 L 993.0,86.0 L 988.0,106.0 L 1009.0,157.0 L 1011.0,143.0 L 1016.0,133.0 L 1024.0,124.0 L 1027.0,109.0 L 1031.0,107.0 L 1035.0,113.0 L 1051.0,92.0 L 1051.0,87.0 L 1048.0,82.0 L 1044.0,82.0 L 1041.0,79.0 L 1040.0,73.0 L 1035.0,74.0 L 1031.0,70.0 L 1018.0,41.0 L 1015.0,38.0 Z" />
+              </g>
+              <g>
+                <circle cx="580" cy="558" r="27" fill="#E53935" opacity="0.16" />
+                <circle cx="580" cy="558" r="13" fill="#E53935" stroke="#FFFFFF" strokeWidth="4" />
+                <path d="M580 539 L580 518" stroke="#E53935" strokeWidth="3" />
+                <rect x="505" y="482" width="150" height="38" rx="6" fill="#FFFFFF" stroke="#E5E5E5" strokeWidth="1.5" />
+                <text x="580" y="507" textAnchor="middle" fontSize="19" fontWeight="700" fill="#252525">TEXAS</text>
+
+                <circle cx="872" cy="390" r="27" fill="#E53935" opacity="0.16" />
+                <circle cx="872" cy="390" r="13" fill="#E53935" stroke="#FFFFFF" strokeWidth="4" />
+                <path d="M872 371 L872 350" stroke="#E53935" strokeWidth="3" />
+                <rect x="796" y="314" width="152" height="38" rx="6" fill="#FFFFFF" stroke="#E5E5E5" strokeWidth="1.5" />
+                <text x="872" y="339" textAnchor="middle" fontSize="18" fontWeight="700" fill="#252525">VIRGINIA</text>
+              </g>
+            </svg>
+          </div>
+
+          <div className="mx-auto mt-5 grid w-full max-w-[720px] grid-cols-1 gap-3">
+            <div className="flex items-center gap-3 border border-[#E8E8E8] bg-white px-4 py-3">
+              <span className="h-3 w-3 shrink-0 rounded-full bg-[#E53935]" />
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold tracking-[0.02em] text-black">TEXAS WAREHOUSE</p>
+                <p className="mt-0.5 text-[12px] leading-5 text-[#777]">Spring, TX 77373, USA</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 border border-[#E8E8E8] bg-white px-4 py-3">
+              <span className="h-3 w-3 shrink-0 rounded-full bg-[#E53935]" />
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold tracking-[0.02em] text-black">VIRGINIA WAREHOUSE</p>
+                <p className="mt-0.5 text-[12px] leading-5 text-[#777]">Sterling, VA 20166, USA</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
 {/* FAQ / Product information */}
 
       <section className="border-y border-[#ECEEF1] bg-white">
 
-        <div className="mx-auto max-w-[1240px] px-5 py-12 md:px-8 md:py-16 lg:py-[76px]">
+        <div className="mx-auto max-w-[1240px] px-4 py-9 sm:px-5 md:px-8 md:py-16 lg:py-[76px]">
 
           <div className="mx-auto grid w-full max-w-[1088px] grid-cols-1 gap-12 lg:grid-cols-[1.12fr_0.88fr] lg:gap-[clamp(64px,12vw,192px)]">
 
             <div className="min-w-0">
-              <h2 className="mb-7 text-[28px] font-medium leading-tight tracking-[-0.04em] text-[#17191C] sm:text-[32px]">FAQs</h2>
+              <h2 className="mb-5 text-[25px] font-semibold leading-tight tracking-[-0.04em] text-[#17191C] sm:mb-7 sm:text-[32px]">FAQs</h2>
 
             <div className="border-t border-[#E5E5E5] bg-transparent">
               {productFaqs.length > 0 ? (
@@ -3161,8 +3827,8 @@ function ProductPage() {
 
       {showStickyAddToCart && inStock && (
         <div className="fixed inset-x-0 bottom-0 z-[90] w-full md:hidden">
-          <div className="w-full border-t border-[#E8EBEF] bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_28px_rgba(20,32,48,0.10)] backdrop-blur-xl">
-            <div className="mx-auto grid min-h-[76px] w-full min-w-0 grid-cols-[minmax(0,1fr)_42px_auto] items-center gap-2.5 px-3 py-2.5">
+          <div className="w-full rounded-t-[20px] border-t border-[#E5E7EB] bg-white/96 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(15,23,42,0.12)] backdrop-blur-2xl">
+            <div className="mx-auto grid min-h-[78px] w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 px-3.5 py-2.5">
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <p className="min-w-0 truncate text-[10px] font-semibold leading-4 tracking-[-0.01em] text-[#252525]">
@@ -3175,7 +3841,7 @@ function ProductPage() {
                 </div>
 
                 <div className="mt-1 flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-                  <p className={`text-[17px] font-bold leading-5 tracking-[-0.04em] ${hasDiscount ? "text-[#00A873]" : "text-[#252525]"}`}>
+                  <p className={`text-[17px] font-bold leading-5 tracking-[-0.04em] text-[#000000]`}>
                     {formatProductPrice(price, safeCurrency)}
                   </p>
                   {hasDiscount && (
@@ -3183,7 +3849,7 @@ function ProductPage() {
                       <p className="text-[9px] font-medium leading-4 text-[#9299A3] line-through">
                         {formatProductPrice(comparePrice, safeCurrency)}
                       </p>
-                      <span className="rounded-md bg-[#EAF8F2] px-1.5 py-0.5 text-[8px] font-bold leading-3 text-[#008F61]">
+                      <span className="rounded-md bg-[#E53935] px-1.5 py-0.5 text-[8px] font-bold leading-3 text-white">
                         -{discountPercent}%
                       </span>
                     </>
@@ -3193,19 +3859,9 @@ function ProductPage() {
 
               <button
                 type="button"
-                onClick={addToCart}
-                aria-label="Add to cart"
-                title="Add to cart"
-                className="flex h-10 w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#E2E7EC] bg-white text-[#354052] transition-colors duration-150 hover:border-[#C8D2DC] hover:bg-[#F7F9FB] active:scale-[0.96]"
-              >
-                <ShoppingBag size={17} strokeWidth={1.8} />
-              </button>
-
-              <button
-                type="button"
                 onClick={buyNow}
                 aria-label="Buy now"
-                className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#00B67A] px-5 text-[10px] font-bold tracking-[0.01em] text-white shadow-[0_3px_10px_rgba(0,182,122,0.18)] transition-colors duration-150 hover:bg-[#009F6B] active:scale-[0.97]"
+                className="flex h-11 shrink-0 items-center justify-center rounded-none bg-[#000000] px-6 text-[11px] font-bold tracking-[0.01em] text-white shadow-none transition-colors duration-150 hover:bg-[#252525] active:scale-[0.97]"
               >
                 Buy now
               </button>
