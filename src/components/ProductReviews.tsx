@@ -2,13 +2,16 @@ import {
   useEffect,
   useMemo,
   useState,
+  type FormEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Star,
+  ImagePlus,
+  X,
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -41,11 +44,18 @@ const REVIEW_GREEN = "#00B67A";
 const VERIFIED_GREEN = "#008F68";
 const VERIFIED_BG = "#F0FAF7";
 
-const REVIEW_COUNTRIES: Record<string, { flagUrl: string; name: string }> = {
-  GB: { flagUrl: "https://flagcdn.com/w40/gb.png", name: "United Kingdom" },
-  AU: { flagUrl: "https://flagcdn.com/w40/au.png", name: "Australia" },
-  US: { flagUrl: "https://flagcdn.com/w40/us.png", name: "United States" },
-  CA: { flagUrl: "https://flagcdn.com/w40/ca.png", name: "Canada" },
+const REVIEW_COUNTRIES: Record<string, { flag: string; name: string }> = {
+  US: { flag: "🇺🇸", name: "United States" },
+  GB: { flag: "🇬🇧", name: "United Kingdom" },
+  AU: { flag: "🇦🇺", name: "Australia" },
+  CA: { flag: "🇨🇦", name: "Canada" },
+  NZ: { flag: "🇳🇿", name: "New Zealand" },
+  DE: { flag: "🇩🇪", name: "Germany" },
+  FR: { flag: "🇫🇷", name: "France" },
+  IT: { flag: "🇮🇹", name: "Italy" },
+  ES: { flag: "🇪🇸", name: "Spain" },
+  NL: { flag: "🇳🇱", name: "Netherlands" },
+  SG: { flag: "🇸🇬", name: "Singapore" },
 };
 
 function formatReviewDate(value: string) {
@@ -162,6 +172,18 @@ export default function ProductReviews({
 
   const [isDesktop, setIsDesktop] =
     useState(false);
+  const queryClient = useQueryClient();
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [reviewName, setReviewName] = useState("");
+  const [reviewCountry, setReviewCountry] = useState("US");
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState("");
+  const [reviewContent, setReviewContent] = useState("");
+  const [reviewImage, setReviewImage] = useState<File | null>(null);
+  const [reviewImagePreview, setReviewImagePreview] = useState<string | null>(null);
+  const [imageError, setImageError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState("");
 
   /* =======================================================
      RESPONSIVE REVIEW COUNT
@@ -399,14 +421,72 @@ export default function ProductReviews({
   }
 
   /* =======================================================
-     EMPTY / ERROR
+     REVIEW SUBMISSION
+     New customer reviews are submitted as pending moderation.
   ======================================================= */
 
-  if (
-    reviewsQuery.isError ||
-    reviews.length === 0
-  ) {
-    return null;
+  const handleReviewSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setSubmitMessage("");
+
+    let uploadedImageUrl: string | null = null;
+
+    try {
+      // Review images are uploaded to Cloudflare R2 through the existing API.
+      if (reviewImage) {
+        const formData = new FormData();
+        formData.append("file", reviewImage);
+        formData.append("productId", productId);
+
+        const uploadResponse = await fetch("/api/upload-r2", {
+          method: "POST",
+          body: formData,
+        });
+        const uploadResult = await uploadResponse.json();
+
+        if (!uploadResponse.ok || !uploadResult?.success || !uploadResult?.url) {
+          throw new Error(uploadResult?.error || "Image upload failed.");
+        }
+        uploadedImageUrl = uploadResult.url;
+      }
+
+      const { error } = await supabase.from("product_reviews").insert({
+        product_id: productId,
+        customer_name: reviewName.trim(),
+        rating: reviewRating,
+        title: reviewTitle.trim() || null,
+        content: reviewContent.trim(),
+        image_url: uploadedImageUrl,
+        country_code: reviewCountry,
+        is_visible: false,
+        verified_purchase: false,
+        sort_order: 0,
+      });
+
+      if (error) throw error;
+    } catch (error) {
+      console.error("PRODUCT REVIEW SUBMISSION ERROR:", error);
+      setIsSubmitting(false);
+      setSubmitMessage(error instanceof Error && error.message.toLowerCase().includes("image")
+        ? "We couldn't upload your image. Please try another image."
+        : "We couldn't submit your review. Please try again later.");
+      return;
+    }
+
+    setIsSubmitting(false);
+
+    setReviewName("");
+    setReviewCountry("US");
+    setReviewRating(5);
+    setReviewTitle("");
+    setReviewContent("");
+    setReviewImage(null);
+    setReviewImagePreview(null);
+    setImageError("");
+    setShowReviewForm(false);
+    setSubmitMessage("Thank you! Your review has been submitted and is awaiting approval.");
+    await queryClient.invalidateQueries({ queryKey: ["product-reviews", productId] });
   }
 
   /* =======================================================
@@ -473,7 +553,150 @@ export default function ProductReviews({
               · {stats.total} reviews
             </span>
           </div>
+
+          <div className="mt-5 flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowReviewForm((current) => !current);
+                setSubmitMessage("");
+              }}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#171717] px-6 text-[13px] font-medium text-white transition hover:bg-[#333333]"
+              aria-expanded={showReviewForm}
+            >
+              {showReviewForm ? "Close review form" : "Write a Review"}
+            </button>
+            {submitMessage && (
+              <p role="status" className="max-w-xl text-center text-[12px] text-[#008F68]">
+                {submitMessage}
+              </p>
+            )}
+          </div>
         </div>
+
+        {showReviewForm && (
+          <form
+            onSubmit={handleReviewSubmit}
+            className="mx-auto mt-6 max-w-[900px] rounded-[14px] border border-[#E5E5E5] bg-white p-5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] sm:p-7"
+          >
+            <h3 className="text-[18px] font-semibold tracking-[-0.02em] text-[#111111]">Write your review</h3>
+            <p className="mt-1 text-[12px] text-[#777777]">Share your experience with this product.</p>
+
+            <div className="mt-5">
+              <label className="mb-2 block text-[12px] font-medium text-[#333333]">Your rating</label>
+              <div className="flex items-center gap-2" role="radiogroup" aria-label="Your rating">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setReviewRating(value)}
+                    aria-label={`${value} star${value > 1 ? "s" : ""}`}
+                    aria-pressed={reviewRating === value}
+                    className="rounded p-1 transition hover:scale-110 focus:outline-none focus:ring-2 focus:ring-[#00B67A]"
+                  >
+                    <Star size={23} className={value <= reviewRating ? "fill-[#00B67A] text-[#00B67A]" : "text-[#CFCFCF]"} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="review-customer-name" className="mb-1.5 block text-[12px] font-medium text-[#333333]">Your name *</label>
+                <input id="review-customer-name" required maxLength={80} value={reviewName} onChange={(event) => setReviewName(event.target.value)} className="min-h-[44px] w-full rounded-[8px] border border-[#DCDCDC] px-3 text-[13px] outline-none focus:border-[#777777]" placeholder="Enter your name" />
+              </div>
+              <div>
+                <label htmlFor="review-country" className="mb-1.5 block text-[12px] font-medium text-[#333333]">Country *</label>
+                <select id="review-country" required value={reviewCountry} onChange={(event) => setReviewCountry(event.target.value)} className="min-h-[44px] w-full rounded-[8px] border border-[#DCDCDC] bg-white px-3 text-[13px] outline-none focus:border-[#777777]">
+                  {Object.entries(REVIEW_COUNTRIES).map(([code, country]) => (
+                    <option key={code} value={code}>{country.flag} {country.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label htmlFor="review-title" className="mb-1.5 block text-[12px] font-medium text-[#333333]">Review title</label>
+              <input id="review-title" maxLength={120} value={reviewTitle} onChange={(event) => setReviewTitle(event.target.value)} className="min-h-[44px] w-full rounded-[8px] border border-[#DCDCDC] px-3 text-[13px] outline-none focus:border-[#777777]" placeholder="Summarize your experience" />
+            </div>
+
+            <div className="mt-4">
+              <label htmlFor="review-content" className="mb-1.5 block text-[12px] font-medium text-[#333333]">Your review *</label>
+              <textarea id="review-content" required minLength={10} maxLength={3000} rows={5} value={reviewContent} onChange={(event) => setReviewContent(event.target.value)} className="w-full resize-y rounded-[8px] border border-[#DCDCDC] px-3 py-3 text-[13px] outline-none focus:border-[#777777]" placeholder="Tell us what you think about this product..." />
+            </div>
+
+            <div className="mt-4">
+              <label htmlFor="review-image" className="mb-1.5 block text-[12px] font-medium text-[#333333]">
+                Add a photo <span className="font-normal text-[#888888]">(optional)</span>
+              </label>
+              <input
+                id="review-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  setImageError("");
+                  if (!file) {
+                    setReviewImage(null);
+                    setReviewImagePreview(null);
+                    return;
+                  }
+                  if (!file.type.startsWith("image/")) {
+                    setImageError("Please select an image file.");
+                    event.target.value = "";
+                    return;
+                  }
+                  if (file.size > 5 * 1024 * 1024) {
+                    setImageError("Image must be 5 MB or smaller.");
+                    event.target.value = "";
+                    return;
+                  }
+                  setReviewImage(file);
+                  setReviewImagePreview(URL.createObjectURL(file));
+                }}
+              />
+              <label
+                htmlFor="review-image"
+                className="flex min-h-[112px] cursor-pointer flex-col items-center justify-center rounded-[10px] border border-dashed border-[#D5D5D5] bg-[#FAFAFA] px-4 py-5 text-center transition hover:border-[#999999] hover:bg-[#F7F7F7]"
+              >
+                {reviewImagePreview ? (
+                  <div className="relative">
+                    <img src={reviewImagePreview} alt="Review upload preview" className="h-24 w-24 rounded-[8px] object-cover" />
+                    <span className="mt-2 block max-w-[220px] truncate text-[11px] text-[#666666]">{reviewImage?.name}</span>
+                  </div>
+                ) : (
+                  <>
+                    <ImagePlus size={22} strokeWidth={1.6} className="text-[#777777]" />
+                    <span className="mt-2 text-[12px] font-medium text-[#333333]">Click to upload a photo</span>
+                    <span className="mt-1 text-[11px] text-[#888888]">JPG, PNG, WEBP or AVIF · Max 5 MB</span>
+                  </>
+                )}
+              </label>
+              {reviewImage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewImage(null);
+                    setReviewImagePreview(null);
+                    setImageError("");
+                    const input = document.getElementById("review-image") as HTMLInputElement | null;
+                    if (input) input.value = "";
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#666666] hover:text-[#111111]"
+                >
+                  <X size={13} /> Remove photo
+                </button>
+              )}
+              {imageError && <p role="alert" className="mt-1.5 text-[11px] text-red-600">{imageError}</p>}
+            </div>
+
+            <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setShowReviewForm(false)} className="min-h-[44px] rounded-full border border-[#DCDCDC] px-5 text-[13px] font-medium text-[#333333] hover:bg-[#F7F7F7]">Cancel</button>
+              <button type="submit" disabled={isSubmitting} className="min-h-[44px] rounded-full bg-[#171717] px-6 text-[13px] font-medium text-white transition hover:bg-[#333333] disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Submitting..." : "Submit Review"}</button>
+            </div>
+          </form>
+        )}
 
         {/* =================================================
             REVIEW SUMMARY
@@ -664,7 +887,9 @@ export default function ProductReviews({
             border-[#E5E5E5]
           "
         >
-          {visibleReviews.map(
+          {visibleReviews.length === 0 ? (
+            <p className="py-8 text-center text-[13px] text-[#777777]">Be the first to review this product.</p>
+          ) : visibleReviews.map(
             (review) => (
               <article
                 key={review.id}
@@ -749,20 +974,15 @@ export default function ProductReviews({
 
                     {/* Review date and customer country */}
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#777777] sm:justify-end">
-                      {review.country_code && REVIEW_COUNTRIES[review.country_code] && (
+                      {review.country_code && REVIEW_COUNTRIES[review.country_code.toUpperCase()] && (
                         <span className="inline-flex items-center gap-1">
-                          <img
-                            src={REVIEW_COUNTRIES[review.country_code].flagUrl}
-                            alt={`${REVIEW_COUNTRIES[review.country_code].name} flag`}
-                            width={16}
-                            height={12}
-                            loading="lazy"
-                            className="h-3 w-4 shrink-0 rounded-[2px] object-cover"
-                          />
-                          <span>{REVIEW_COUNTRIES[review.country_code].name}</span>
+                          <span className="text-[14px] leading-none" role="img" aria-label={`${REVIEW_COUNTRIES[review.country_code.toUpperCase()].name} flag`}>
+                            {REVIEW_COUNTRIES[review.country_code.toUpperCase()].flag}
+                          </span>
+                          <span>{REVIEW_COUNTRIES[review.country_code.toUpperCase()].name}</span>
                         </span>
                       )}
-                      {review.country_code && REVIEW_COUNTRIES[review.country_code] && review.created_at && (
+                      {review.country_code && REVIEW_COUNTRIES[review.country_code.toUpperCase()] && review.created_at && (
                         <span aria-hidden="true">·</span>
                       )}
                       {review.created_at && (

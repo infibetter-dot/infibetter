@@ -589,6 +589,7 @@ function ProductPage() {
   const { data } = useSuspenseQuery(productOptions(slug));
 
   const { product, related } = data;
+  const [isProductSpecsOpen, setIsProductSpecsOpen] = useState(true);
   const compatiblePlugTypes = String(product.plug_type ?? "")
     .split(",")
     .map((type: string) => type.trim().toUpperCase())
@@ -3308,10 +3309,18 @@ function ProductPage() {
                 <h3 className="text-[17px] font-medium tracking-[-0.02em] text-black">
                   Product Specifications
                 </h3>
-                <span className="text-[18px] leading-none text-black">×</span>
+                <button
+                  type="button"
+                  onClick={() => setIsProductSpecsOpen((current) => !current)}
+                  aria-label={isProductSpecsOpen ? "Close product specifications" : "Show product specifications"}
+                  aria-expanded={isProductSpecsOpen}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-[27px] leading-none text-black transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/30"
+                >
+                  {isProductSpecsOpen ? "×" : "+"}
+                </button>
               </div>
 
-              {(() => {
+              {isProductSpecsOpen && (() => {
                 const specItems = [
                   ...specs.map((spec: any) => ({
                     id: spec.id,
@@ -3392,10 +3401,18 @@ function ProductPage() {
               <h3 className="text-[14px] font-medium tracking-[-0.02em] text-black">
                 Product Specifications
               </h3>
-              <span className="text-[15px] leading-none text-black" aria-hidden="true">×</span>
+              <button
+                type="button"
+                onClick={() => setIsProductSpecsOpen((current) => !current)}
+                aria-label={isProductSpecsOpen ? "Close product specifications" : "Show product specifications"}
+                aria-expanded={isProductSpecsOpen}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-[27px] leading-none text-black transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/30"
+              >
+                {isProductSpecsOpen ? "×" : "+"}
+              </button>
             </div>
 
-            {(() => {
+            {isProductSpecsOpen && (() => {
               const mobileSpecItems = [
                 ...specs.map((spec: any) => ({
                   id: spec.id,
