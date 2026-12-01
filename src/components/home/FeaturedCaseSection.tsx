@@ -6,13 +6,6 @@ import caseBannerMobile from "@/assets/hero/case_banner mobile.png";
 
 const PRODUCT_URL = "/products/infi-mag-105w-gan-charging-station";
 
-const desktopUsps = [
-  "Dual Retractable USB-C Cables",
-  "2-in-1 Magnetic Wireless Charging",
-  "Up to 65W USB-C PD",
-  "EU / US / UK Plug Compatibility",
-];
-
 const FeaturedCaseSection: React.FC = () => {
   return (
     <section
@@ -74,7 +67,7 @@ const FeaturedCaseSection: React.FC = () => {
             Power your devices. Keep your desk tidy.
           </p>
 
-          {/* Learn More Button - Apple style */}
+          {/* Learn More Button */}
           <a
             href={PRODUCT_URL}
             className="mt-3 inline-flex min-h-8 items-center justify-center rounded-full bg-white px-4 py-2 text-xs font-medium text-[#0071E3] transition-colors duration-200 hover:bg-[#F5F5F7] active:scale-[0.98]"
@@ -89,7 +82,7 @@ const FeaturedCaseSection: React.FC = () => {
         </div>
       </div>
 
-      {/* DESKTOP: unchanged layout */}
+      {/* DESKTOP */}
       <div className="relative hidden w-full overflow-hidden sm:block sm:aspect-[16/9] lg:aspect-[16/6.5] xl:aspect-[16/6]">
         <img
           src={caseBannerDesktop}
@@ -101,34 +94,27 @@ const FeaturedCaseSection: React.FC = () => {
         />
 
         <div className="relative z-10 flex h-full w-full items-center px-10 lg:px-[8.5%]">
-          <div className="w-full max-w-[540px] text-left text-white">
-            <p className="mb-4 text-xs font-bold uppercase tracking-[0.24em] text-[#FF6A2A] drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)]">
-              INFIBETTER · ALL-IN-ONE DESKTOP CHARGING
-            </p>
+          <div className="w-full max-w-[440px] text-left text-white">
+            {/* Brand */}
+            <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.2em] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] lg:text-[11px]">
+  INFIBETTER · ALL-IN-ONE DESKTOP CHARGING
+</p>
 
-            <h2 className="max-w-[520px] text-[clamp(2.1rem,4.5vw,4.5rem)] font-extrabold leading-[0.98] tracking-[-0.055em] text-white [text-shadow:0_3px_14px_rgba(0,0,0,0.5)]">
+            {/* Headline */}
+            <h2 className="max-w-[430px] text-[clamp(1.8rem,3vw,3rem)] font-bold leading-[1.02] tracking-[-0.05em] text-white [text-shadow:0_3px_14px_rgba(0,0,0,0.5)]">
               One Station.
               <span className="block">Every Charge.</span>
             </h2>
 
-            <p className="mt-5 max-w-[390px] text-base font-medium leading-7 text-white/90 [text-shadow:0_2px_8px_rgba(0,0,0,0.65)]">
+            {/* Subtitle */}
+            <p className="mt-3 max-w-[310px] text-[13px] font-normal leading-5 text-white/90 [text-shadow:0_2px_8px_rgba(0,0,0,0.65)] lg:text-sm">
               Power your devices. Keep your desk tidy.
             </p>
 
-            <div className="mt-6 flex max-w-[470px] flex-wrap gap-2">
-              {desktopUsps.map((usp) => (
-                <span
-                  key={usp}
-                  className="inline-flex min-h-9 items-center rounded-full border border-white/70 bg-[#F5F8FF]/95 px-3 py-2 text-xs font-semibold text-[#10233F] shadow-[0_4px_14px_rgba(0,0,0,0.22)]"
-                >
-                  {usp}
-                </span>
-              ))}
-            </div>
-
+            {/* CTA */}
             <a
               href={PRODUCT_URL}
-              className="mt-7 inline-flex min-h-12 items-center justify-center gap-3 rounded-full border border-white/70 bg-[#F5F8FF] px-8 py-3 text-xs font-medium uppercase tracking-[0.05em] text-[#10233F] shadow-[0_6px_22px_rgba(0,0,0,0.28)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white active:scale-[0.98]"
+              className="mt-5 inline-flex min-h-10 items-center justify-center rounded-full border border-white/70 bg-[#F5F8FF] px-7 py-2.5 text-[11px] font-medium uppercase tracking-[0.05em] text-[#10233F] shadow-[0_6px_22px_rgba(0,0,0,0.28)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-white active:scale-[0.98]"
               style={{
                 fontFamily:
                   '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
