@@ -341,9 +341,9 @@ function ProductMiniCard({
         {/* PRODUCT BADGES */}
         <div className="absolute left-4 top-4 z-10 flex flex-wrap items-center gap-1.5">
           {editorial && savingsPercent > 0 ? (
-            <span className="inline-flex min-h-9 items-center rounded-full bg-[#E91E4D] px-5 py-2 text-[12px] font-semibold text-white shadow-sm sm:text-[13px]">
-              Save {savingsPercent}%
-            </span>
+           <span className="inline-flex min-h-6 items-center rounded-full bg-[#E91E4D] px-2.5 py-0.5 text-[9px] font-semibold text-white shadow-sm sm:min-h-7 sm:px-3 sm:text-[10px]">
+  Save {savingsPercent}%
+</span>
           ) : (
             <span className="inline-flex items-center rounded-full border border-[#BBF7D0] bg-[#ECFDF3] px-2.5 py-1 text-[8px] font-bold uppercase tracking-[0.09em] text-[#15803D] shadow-[0_2px_7px_rgba(0,0,0,0.05)]">
               {badgeLabel}
@@ -373,19 +373,19 @@ function ProductMiniCard({
         </span>
       </div>
       {/* PRODUCT DETAILS - HORIZONTAL LAYOUT */}
-      <div className={`flex min-w-0 gap-3 ${editorial ? "min-h-[178px] items-start px-7 py-6 sm:min-h-[190px] sm:px-9 sm:py-7" : "min-h-[88px] items-center justify-between px-3.5 py-3 sm:px-4"}`}>
+      <div className={`flex min-w-0 gap-3 ${editorial ? "min-h-[104px] items-start px-4 py-3 sm:min-h-[112px] sm:px-5 sm:py-3" : "min-h-[88px] items-center justify-between px-3.5 py-3 sm:px-4"}`}>
         {editorial ? (
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-[#929292]">INFIBETTER</span>
-            <h3 className="line-clamp-3 text-[18px] font-medium leading-[1.35] tracking-[-0.02em] text-[#171717] sm:text-[20px]">{product.name}</h3>
+            <span className="mb-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[#929292]">INFIBETTER</span>
+            <h3 className="line-clamp-2 text-[16px] font-medium leading-[1.25] tracking-[-0.02em] text-[#171717] sm:text-[17px]">{product.name}</h3>
           </div>
         ) : (
           <h3 className="min-w-0 flex-1 line-clamp-2 text-[12px] font-medium leading-[1.4] tracking-[-0.015em] text-[#262626] sm:text-[13px]">{product.name}</h3>
         )}
-        <div className={`flex flex-none flex-col gap-1 ${editorial ? "items-end pt-7 text-right" : "items-end justify-center text-right"}`}>
-          <span className={`${editorial ? "text-[16px] sm:text-[18px]" : "text-[13px] sm:text-[14px]"} whitespace-nowrap font-medium leading-tight text-[#E11D48]`}>{displayPrice}</span>
+        <div className={`flex flex-none flex-col gap-1 ${editorial ? "items-end pt-5 text-right" : "items-end justify-center text-right"}`}>
+          <span className={`${editorial ? "text-[15px] sm:text-[16px]" : "text-[13px] sm:text-[14px]"} whitespace-nowrap font-medium leading-tight text-[#E11D48]`}>{displayPrice}</span>
           {price !== null && comparePrice !== null && comparePrice > price && (
-            <span className={`${editorial ? "text-[12px] sm:text-[13px]" : "text-[10px] sm:text-[11px]"} whitespace-nowrap font-normal leading-tight text-neutral-400 line-through`}>{displayComparePrice}</span>
+            <span className={`${editorial ? "text-[10px] sm:text-[11px]" : "text-[10px] sm:text-[11px]"} whitespace-nowrap font-normal leading-tight text-neutral-400 line-through`}>{displayComparePrice}</span>
           )}
         </div>
       </div>
@@ -731,15 +731,15 @@ export default function Collections({
             to="/shop"
             search={{ category: item.slug } as never}
             className="
-              group flex w-[min(290px,82vw)] min-w-[min(290px,82vw)] flex-none snap-center
-              flex-col overflow-hidden rounded-[18px]
-              border border-[#E9EAEC] bg-white
-              transition-all duration-300
-              hover:-translate-y-1 hover:border-[#DDE3EA]
-              hover:bg-white hover:shadow-[0_14px_34px_rgba(15,23,42,0.09)]
-              sm:w-auto sm:min-w-0
-              lg:min-h-[250px]
-            "
+  group flex w-[calc((100vw-52px)/2)] min-w-[calc((100vw-52px)/2)] flex-none snap-start
+  flex-col overflow-hidden rounded-[16px]
+  border border-[#E9EAEC] bg-white
+  transition-all duration-300
+  hover:-translate-y-1 hover:border-[#DDE3EA]
+  hover:bg-white hover:shadow-[0_14px_34px_rgba(15,23,42,0.09)]
+  sm:w-auto sm:min-w-0
+  lg:min-h-[250px]
+"
           >
             <div className="relative aspect-square w-full overflow-hidden bg-white">
               <img
@@ -758,19 +758,15 @@ export default function Collections({
 
             <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 py-4 sm:px-5">
               <div className="min-w-0">
-                <h3
-                  className="
-                    text-[15px] font-semibold leading-tight
-                    tracking-[-0.025em] text-[#171717]
-                    transition-colors group-hover:text-[#FF4D00]
-                    sm:text-[17px] lg:text-[18px]
-                  "
-                >
-                  {item.title}
-                </h3>
-                <p className="mt-1 text-[11px] text-[#7A8493] sm:text-[12px]">
-                  {item.subtitle}
-                </p>
+                <h3 className="
+  text-[13px] font-semibold leading-tight
+  tracking-[-0.025em] text-[#171717]
+  transition-colors group-hover:text-[#FF4D00]
+  sm:text-[17px] lg:text-[18px]
+">
+  {item.title}
+</h3>
+                
               </div>
 
               <span
@@ -804,10 +800,10 @@ export default function Collections({
               INFIBETTER EVERYDAY EDIT
             </p>
             <h2 className="font-sans text-[27px] font-bold leading-[1.08] tracking-[-0.035em] text-[#171717] sm:text-[31px] lg:text-[34px]">
-              Everyday Plus
+              Daily Essentials
             </h2>
             <p className="mt-2 text-[10px] leading-relaxed text-neutral-500 sm:text-[11px]">
-              Smart essentials that make every day easier.
+              Thoughtful tech essentials for everyday living.
             </p>
           </div>
 

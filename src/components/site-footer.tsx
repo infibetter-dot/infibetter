@@ -1,4 +1,5 @@
-import { Instagram, Facebook, ChevronDown, Check } from "lucide-react";
+import { Instagram, Facebook, ChevronDown, Check, Heart } from "lucide-react";
+import allCardHome from "@/assets/hero/all_cardhome.png";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -220,9 +221,9 @@ export function SiteFooter() {
 
         border-t
 
-        border-[#E5E7EB]
+        border-[#333333]
 
-        bg-[#F0F2F5]
+        bg-[#000000]
 
         sm:mt-14
 
@@ -430,9 +431,9 @@ export function SiteFooter() {
 
             {/* BRAND + NEWSLETTER */}
 
-            <div className="max-w-[470px]">
+            <div className="w-full max-w-[470px]">
 
-              <div className="text-[18px] font-bold tracking-[-0.04em] text-[#111827] sm:text-[21px]">
+              <div className="text-[24px] font-bold tracking-[-0.04em] text-[#F9FAFB] sm:text-[25px]">
 
                 INFIBETTER
 
@@ -444,7 +445,7 @@ export function SiteFooter() {
 
                   mt-2
 
-                  text-[21px]
+                  text-[29px]
 
                   font-semibold
 
@@ -452,11 +453,11 @@ export function SiteFooter() {
 
                   tracking-[-0.035em]
 
-                  text-[#111827]
+                  text-[#F9FAFB]
 
                   sm:mt-3
 
-                  sm:text-[25px]
+                  sm:text-[30px]
 
                 "
 
@@ -478,15 +479,15 @@ export function SiteFooter() {
 
                   max-w-[420px]
 
-                  text-[10px]
+                  text-[14px]
 
-                  leading-4
+                  leading-5
 
-                  text-[#64748B]
+                  text-[#C4C9D1]
 
                   sm:mt-3
 
-                  sm:text-[11px]
+                  sm:text-[13px]
 
                   sm:leading-5
 
@@ -524,7 +525,7 @@ export function SiteFooter() {
 
                   border
 
-                  border-[#D9DEE5]
+                  border-[#444444]
 
                   bg-white
 
@@ -552,13 +553,13 @@ export function SiteFooter() {
 
                     px-4
 
-                    text-[11px]
+                    text-[16px]
 
-                    text-[#111827]
+                    text-[#F9FAFB]
 
                     outline-none
 
-                    placeholder:text-[#94A3B8]
+                    placeholder:text-[#AEB4BE]
 
                   "
 
@@ -584,9 +585,9 @@ export function SiteFooter() {
 
                     justify-center
 
-                    bg-[#111827]
+                    bg-[#262626]
 
-                    text-[9px]
+                    text-[11px]
 
                     font-semibold
 
@@ -608,7 +609,42 @@ export function SiteFooter() {
 
               </form>
 
-              <p className="mt-2 text-[8px] leading-4 text-[#94A3B8]">
+              {/* MOBILE SOCIAL LINKS + SHOP CTA: directly below newsletter form */}
+              <div className="mt-4 flex flex-col items-start gap-3 lg:hidden">
+                <div className="flex items-center gap-3">
+                  <SocialButton
+                    href="#"
+                    label="Facebook"
+                    icon={<Facebook size={19} strokeWidth={1.8} />}
+                  />
+                  <SocialButton
+                    href="#"
+                    label="Instagram"
+                    icon={<Instagram size={19} strokeWidth={1.8} />}
+                  />
+                  <SocialButton
+                    href="#"
+                    label="TikTok"
+                    icon={
+                      <img
+                        src="https://cdn.simpleicons.org/tiktok/111827"
+                        alt=""
+                        aria-hidden="true"
+                        className="h-[19px] w-[19px]"
+                      />
+                    }
+                  />
+                </div>
+                <a
+                  href="/shop"
+                  className="inline-flex min-h-9 w-fit items-center gap-2 rounded-full bg-[#2929D9] px-4 py-2 text-[14px] font-semibold text-white shadow-sm transition hover:bg-[#2020B8]"
+                >
+                  <Heart size={14} strokeWidth={2} />
+                  Follow on shop
+                </a>
+              </div>
+
+              <p className="mt-2 text-[12px] leading-5 text-[#C4C9D1]">
 
                 New releases · Useful tech · Private offers
 
@@ -626,12 +662,12 @@ export function SiteFooter() {
             <div className="hidden lg:block">
               <FooterColumn title="Policy & Terms" links={policyLinks} />
               <div className="mt-7">
-                <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#111827]">
+                <h3 className="mb-2 text-[12px] font-bold uppercase tracking-[0.14em] text-[#F9FAFB]">
                   Contact Us
                 </h3>
                 <a
                   href="mailto:support@infibetter.com"
-                  className="text-[10px] leading-5 text-[#64748B] transition-colors hover:text-[#111827] sm:text-[11px]"
+                  className="text-[12px] leading-5 text-[#C4C9D1] transition-colors hover:text-[#F9FAFB] sm:text-[13px]"
                 >
                   support@infibetter.com
                 </a>
@@ -639,7 +675,7 @@ export function SiteFooter() {
             </div>
 
             {/* MOBILE ACCORDION NAV */}
-            <div className="border-t border-[#E1E5EA] lg:hidden">
+            <div className="border-t border-[#333333] lg:hidden">
               <FooterAccordion
                 title="Products"
                 links={productsLinks}
@@ -659,15 +695,15 @@ export function SiteFooter() {
                 onClick={() => toggleSection("policy")}
               />
 
-              <section className="border-b border-[#E1E5EA] py-3">
-                <h3 className="mb-2 text-[11px] font-semibold text-[#111827]">
+              <section className="border-b border-[#333333] py-3">
+                <h3 className="mb-2 text-[16px] font-semibold text-[#F9FAFB]">
                   Contact Us
                 </h3>
-                <p className="text-[11px] text-[#64748B]">
+                <p className="text-[14px] text-[#D1D5DB]">
                   Email:{" "}
                   <a
                     href="mailto:support@infibetter.com"
-                    className="underline underline-offset-2 transition-colors hover:text-[#111827]"
+                    className="underline underline-offset-2 transition-colors hover:text-[#F9FAFB]"
                   >
                     support@infibetter.com
                   </a>
@@ -676,517 +712,158 @@ export function SiteFooter() {
             </div>
           </div>
 
-          {/* SOCIAL + PAYMENT METHODS */}
-
-          <div
-
-            className="
-
-              mt-5
-
-              flex
-
-              w-full
-
-              items-center
-
-              justify-between
-
-              gap-2
-
-              border-t
-
-              border-[#E1E5EA]
-
-              py-4
-
-              sm:mt-7
-
-              sm:py-5
-
-            "
-
-          >
-
-            {/* SOCIAL */}
-
+          {/* DESKTOP SOCIAL + PAYMENT */}
+          <div className="mt-7 hidden w-full items-center justify-between gap-4 border-t border-[#333333] py-5 lg:flex">
             <div className="flex items-center gap-3">
-
               <SocialButton
-
                 href="#"
-
                 label="Facebook"
-
                 icon={<Facebook size={18} strokeWidth={1.8} />}
-
               />
-
               <SocialButton
-
                 href="#"
-
                 label="Instagram"
-
                 icon={<Instagram size={18} strokeWidth={1.8} />}
-
               />
-
               <SocialButton
-
                 href="#"
-
                 label="TikTok"
-
                 icon={
-
                   <img
-
                     src="https://cdn.simpleicons.org/tiktok/111827"
-
                     alt=""
-
                     aria-hidden="true"
-
                     className="h-[18px] w-[18px]"
-
                   />
-
                 }
-
               />
-
             </div>
 
-            {/* PAYMENT METHODS — compact payment card logos */}
-            <div
-              className="
-                grid
-                grid-cols-3
-                items-center
-                justify-items-end
-                gap-1.5
-                sm:flex
-                sm:flex-nowrap
-                sm:justify-end
-                sm:gap-2
-              "
-              aria-label="Accepted card payment methods"
-            >
-              {/* VISA */}
-              <div
-                title="Visa"
-                aria-label="Visa"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="Visa">
-                  <rect width="42" height="26" rx="6" fill="#1A4F96" />
-                  <text x="21" y="18" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="900" fontStyle="italic" fontFamily="Arial, Helvetica, sans-serif" letterSpacing="-0.7">VISA</text>
-                </svg>
-              </div>
-
-              {/* MASTERCARD */}
-              <div
-                title="Mastercard"
-                aria-label="Mastercard"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="Mastercard">
-                  <rect width="42" height="26" rx="6" fill="#FFFFFF" />
-                  <circle cx="17" cy="12" r="6" fill="#EB001B" />
-                  <circle cx="25" cy="12" r="6" fill="#F79E1B" />
-                  <path d="M21 7.4a6 6 0 0 1 0 9.2 6 6 0 0 1 0-9.2Z" fill="#FF5F00" />
-                  <text x="21" y="22" textAnchor="middle" fill="#111827" fontSize="4.2" fontWeight="700" fontFamily="Arial, Helvetica, sans-serif">mastercard</text>
-                </svg>
-              </div>
-
-              {/* AMERICAN EXPRESS */}
-              <div
-                title="American Express"
-                aria-label="American Express"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="American Express">
-                  <rect width="42" height="26" rx="6" fill="#287FBD" />
-                  <text x="21" y="11.5" textAnchor="middle" fill="#FFFFFF" fontSize="4.2" fontWeight="900" fontFamily="Arial, Helvetica, sans-serif">AMERICAN</text>
-                  <text x="21" y="17.5" textAnchor="middle" fill="#FFFFFF" fontSize="5.1" fontWeight="900" fontFamily="Arial, Helvetica, sans-serif">EXPRESS</text>
-                </svg>
-              </div>
-
-              {/* DISCOVER */}
-              <div
-                title="Discover"
-                aria-label="Discover"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="Discover">
-                  <rect width="42" height="26" rx="6" fill="#FFFFFF" />
-                  <path d="M2 23 C12 21 24 17 40 8 V25 H2Z" fill="#F47A2A" />
-                  <text x="17" y="13.5" textAnchor="middle" fill="#202020" fontSize="5.7" fontWeight="800" fontFamily="Arial, Helvetica, sans-serif">DISC</text>
-                  <circle cx="28.8" cy="12" r="2.2" fill="#F47A2A" />
-                </svg>
-              </div>
-
-              {/* JCB */}
-              <div
-                title="JCB"
-                aria-label="JCB"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="JCB">
-                  <rect width="42" height="26" rx="6" fill="#FFFFFF" />
-                  <rect x="6" y="5" width="30" height="16" rx="2" fill="#FFFFFF" stroke="#D5DCE6" />
-                  <rect x="7" y="6" width="9.3" height="14" fill="#0B4EA2" />
-                  <rect x="16.3" y="6" width="9.3" height="14" fill="#18A558" />
-                  <rect x="25.6" y="6" width="9.3" height="14" fill="#E3262E" />
-                  <text x="21" y="16.5" textAnchor="middle" fill="#FFFFFF" fontSize="7" fontWeight="900" fontStyle="italic" fontFamily="Arial, Helvetica, sans-serif">JCB</text>
-                </svg>
-              </div>
-
-              {/* UNIONPAY */}
-              <div
-                title="UnionPay"
-                aria-label="UnionPay"
-                className="flex h-[26px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-white"
-              >
-                <svg viewBox="0 0 42 26" className="block h-[26px] w-[42px]" role="img" aria-label="UnionPay">
-                  <rect width="42" height="26" rx="6" fill="#FFFFFF" />
-                  <rect x="6" y="5" width="10" height="16" rx="1.5" fill="#E31837" />
-                  <rect x="13" y="5" width="10" height="16" rx="1.5" fill="#0B5AA6" />
-                  <rect x="20" y="5" width="10" height="16" rx="1.5" fill="#00A651" />
-                  <text x="21" y="15.5" textAnchor="middle" fill="#FFFFFF" fontSize="3.7" fontWeight="900" fontFamily="Arial, Helvetica, sans-serif">UnionPay</text>
-                </svg>
-              </div>
-            </div>
+            <img
+              src={allCardHome}
+              alt="Accepted payment methods"
+              loading="lazy"
+              className="h-auto w-[190px] object-contain"
+            />
           </div>
 
-          {/* BOTTOM BAR */}
-
-        <div className="border-t border-[#E1E5EA]">
-
-          <div
-
-            className="
-
-              mx-auto
-
-              flex
-
-              w-full
-
-              max-w-[1320px]
-
-              flex-col
-
-              gap-2
-
-              px-4
-
-              py-3
-
-              text-[8px]
-
-              text-[#64748B]
-
-              sm:flex-row
-
-              sm:items-center
-
-              sm:justify-between
-
-              sm:px-5
-
-              sm:py-4
-
-              lg:px-8
-
-            "
-
-          >
-
-            <p className="order-2 text-[8px] text-[#64748B] sm:order-1">
-
-              © {new Date().getFullYear()} INFIBETTER. All rights reserved.
-
-            </p>
-
-            <div className="order-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:order-2">
-
+          {/* MOBILE CURRENCY + PAYMENT */}
+          <div className="mt-4 flex flex-col items-center gap-2 py-1 lg:hidden">
+            <div ref={currencyRef} className="relative">
               <button
-
                 type="button"
-
-                className="text-[8px] text-[#64748B] transition hover:text-[#111827]"
-
+                aria-haspopup="listbox"
+                aria-expanded={currencyOpen}
+                onClick={() => setCurrencyOpen((value) => !value)}
+                className="inline-flex min-h-8 min-w-[190px] items-center justify-center gap-1.5 rounded-md border border-[#444444] bg-white px-3 py-1.5 text-[13px] text-[#475569] shadow-sm"
               >
-
-                Manage cookies
-
+                <CurrencyFlag code={currency} />
+                <span className="font-semibold text-[#111827]">
+                  {currency === "VND"
+                    ? "Vietnam (VND)"
+                    : `${selectedCurrency.name} (${selectedCurrency.code})`}
+                </span>
+                <ChevronDown
+                  size={12}
+                  strokeWidth={1.5}
+                  className={`transition-transform duration-200 ${
+                    currencyOpen ? "rotate-180" : ""
+                  }`}
+                />
               </button>
 
-              <div ref={currencyRef} className="relative">
-
-                <button
-
-                  type="button"
-
-                  aria-haspopup="listbox"
-
-                  aria-expanded={currencyOpen}
-
-                  onClick={() => setCurrencyOpen((value) => !value)}
-
-                  className="
-
-                    inline-flex
-
-                    items-center
-
-                    gap-1.5
-
-                    rounded-md
-
-                    px-0
-
-                    py-1.5
-
-                    text-[9px]
-
-                    text-[#64748B]
-
-                    transition
-
-                    hover:bg-white
-
-                    hover:text-[#111827]
-
-                  "
-
+              {currencyOpen ? (
+                <div
+                  role="listbox"
+                  aria-label="Select currency"
+                  className="absolute bottom-[calc(100%+8px)] left-1/2 z-50 w-[245px] -translate-x-1/2 overflow-hidden rounded-xl border border-[#333333] bg-white p-1.5 shadow-[0_12px_35px_rgba(15,23,42,0.14)]"
                 >
-
-                  <CurrencyFlag code={currency} />
-
-                  <span className="font-semibold text-[#111827]">
-
-                    {currency === "VND"
-
-                      ? "Vietnam (VND)"
-
-                      : `${selectedCurrency.name} (${selectedCurrency.code})`}
-
-                  </span>
-
-                  <ChevronDown
-
-                    size={10}
-
-                    strokeWidth={1.5}
-
-                    className={`transition-transform duration-200 ${
-
-                      currencyOpen ? "rotate-180" : ""
-
-                    }`}
-
-                  />
-
-                </button>
-
-                {currencyOpen ? (
-
-                  <div
-
-                    role="listbox"
-
-                    aria-label="Select currency"
-
-                    className="
-
-                      absolute
-
-                      bottom-[calc(100%+8px)]
-
-                      left-0
-
-                      z-50
-
-                      w-[245px]
-
-                      overflow-hidden
-
-                      rounded-xl
-
-                      border
-
-                      border-[#E1E5EA]
-
-                      bg-white
-
-                      p-1.5
-
-                      shadow-[0_12px_35px_rgba(15,23,42,0.14)]
-
-                    "
-
-                  >
-
-                    <div className="px-2.5 pb-1.5 pt-1">
-
-                      <p className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">
-
-                        Currency
-
-                      </p>
-
-                    </div>
-
-                    {Object.values(CURRENCIES).map((option) => {
-
-                      const selected = option.code === currency;
-
-                      return (
-
-                        <button
-
-                          key={option.code}
-
-                          type="button"
-
-                          role="option"
-
-                          aria-selected={selected}
-
-                          onClick={() => selectCurrency(option.code)}
-
-                          className={`
-
-                            flex
-
-                            w-full
-
-                            items-center
-
-                            gap-2
-
-                            rounded-lg
-
-                            px-2.5
-
-                            py-2
-
-                            text-left
-
-                            transition
-
-                            ${
-
-                              selected
-
-                                ? "bg-[#F3F7FC] text-[#111827]"
-
-                                : "text-[#64748B] hover:bg-[#F0F2F5] hover:text-[#111827]"
-
-                            }
-
-                          `}
-
-                        >
-
-                          <span
-
-                            className="
-
-                              flex
-
-                              h-7
-
-                              w-8
-
-                              shrink-0
-
-                              items-center
-
-                              justify-center
-
-                              rounded-md
-
-                              border
-
-                              border-[#E5E7EB]
-
-                              bg-white
-
-                              text-[18px]
-
-                              leading-none
-
-                            "
-
-                            aria-hidden="true"
-
-                          >
-
-                            <CurrencyFlag code={option.code} />
-
-                          </span>
-
-                          <span className="min-w-0 flex-1">
-
-                            <span className="block text-[9px] font-semibold">
-
-                              {option.code}
-
-                            </span>
-
-                            <span className="block truncate text-[8px] text-[#94A3B8]">
-
-                              {option.name}
-
-                            </span>
-
-                          </span>
-
-                          {selected ? (
-
-                            <Check
-
-                              size={13}
-
-                              strokeWidth={2}
-
-                              className="shrink-0 text-[#0066E6]"
-
-                            />
-
-                          ) : null}
-
-                        </button>
-
-                      );
-
-                    })}
-
+                  <div className="px-2.5 pb-1.5 pt-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#AEB4BE]">
+                      Currency
+                    </p>
                   </div>
-
-                ) : null}
-
-              </div>
-
-              <a href="/privacy-policy" className="transition hover:text-[#111827]">Privacy</a>
-
-              <a href="/terms-of-service" className="transition hover:text-[#111827]">Terms</a>
-
-              <span className="hidden sm:inline text-[#CBD5E1]">•</span>
-
-              <span className="hidden sm:inline">Secure payments</span>
-
+                  {Object.values(CURRENCIES).map((option) => {
+                    const selected = option.code === currency;
+                    return (
+                      <button
+                        key={option.code}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => selectCurrency(option.code)}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                          selected
+                            ? "bg-[#F3F7FC] text-[#111827]"
+                            : "text-[#C4C9D1] hover:bg-[#000000] hover:text-[#F9FAFB]"
+                        }`}
+                      >
+                        <span className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-[#333333] bg-white">
+                          <CurrencyFlag code={option.code} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[11px] font-semibold">
+                            {option.code}
+                          </span>
+                          <span className="block truncate text-[10px] text-[#AEB4BE]">
+                            {option.name}
+                          </span>
+                        </span>
+                        {selected ? (
+                          <Check
+                            size={13}
+                            strokeWidth={2}
+                            className="shrink-0 text-[#0066E6]"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
 
+            <img
+              src={allCardHome}
+              alt="Accepted payment methods"
+              loading="lazy"
+              className="h-auto w-[210px] max-w-full object-contain"
+            />
           </div>
 
-        </div>
+          {/* BOTTOM LEGAL LINKS */}
+          <div className="mx-auto mt-3 w-full max-w-[1320px] px-4 pb-2 pt-1 text-center text-[12px] leading-5 text-[#D1D5DB] sm:px-5 lg:px-8">
+            <p className="mb-1">
+              © {new Date().getFullYear()} INFIBETTER. All rights reserved.
+            </p>
 
-    </div>
+            <nav
+              aria-label="Footer legal links"
+              className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0"
+            >
+              <a href="/refund-policy" className="transition hover:text-[#F9FAFB]">
+                Refund policy
+              </a>
+              <a href="/privacy-policy" className="transition hover:text-[#F9FAFB]">
+                Privacy policy
+              </a>
+              <a href="/terms-of-service" className="transition hover:text-[#F9FAFB]">
+                Terms of service
+              </a>
+              <a href="/shipping" className="transition hover:text-[#F9FAFB]">
+                Shipping policy
+              </a>
+            </nav>
+
+            <a
+              href="/contact"
+              className="mt-0 inline-block font-medium text-[#D1D5DB] transition hover:text-[#F9FAFB]"
+            >
+              Contact information
+            </a>
+          </div>
+
+      </div>
 
     </div>
 
@@ -1207,7 +884,7 @@ function FooterColumn({
 }) {
   return (
     <nav aria-label={title}>
-      <h3 className="mb-4 text-[10px] font-bold uppercase tracking-[0.14em] text-[#111827]">
+      <h3 className="mb-4 text-[12px] font-bold uppercase tracking-[0.14em] text-[#F9FAFB]">
         {title}
       </h3>
       <ul className="space-y-2.5">
@@ -1215,7 +892,7 @@ function FooterColumn({
           <li key={`${title}-${link.label}`}>
             <a
               href={link.href}
-              className="text-[10px] leading-5 text-[#64748B] transition-colors hover:text-[#111827] sm:text-[11px]"
+              className="text-[12px] leading-5 text-[#C4C9D1] transition-colors hover:text-[#F9FAFB] sm:text-[13px]"
             >
               {link.label}
             </a>
@@ -1238,12 +915,12 @@ function FooterAccordion({
   onClick: () => void;
 }) {
   return (
-    <section className="border-b border-[#E1E5EA]">
+    <section className="border-b border-[#333333]">
       <button
         type="button"
         aria-expanded={open}
         onClick={onClick}
-        className="flex min-h-12 w-full items-center justify-between text-left text-[11px] font-semibold text-[#111827]"
+        className="flex min-h-12 w-full items-center justify-between text-left text-[16px] font-semibold text-[#F9FAFB]"
       >
         {title}
         <ChevronDown
@@ -1257,7 +934,7 @@ function FooterAccordion({
             <li key={`${title}-${link.label}`}>
               <a
                 href={link.href}
-                className="text-[11px] text-[#64748B] transition-colors hover:text-[#111827]"
+                className="text-[14px] text-[#D1D5DB] transition-colors hover:text-[#F9FAFB]"
               >
                 {link.label}
               </a>
@@ -1283,7 +960,7 @@ function SocialButton({
       href={href}
       aria-label={label}
       title={label}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#475569] transition-colors hover:bg-white hover:text-[#111827]"
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#D1D5DB] transition-colors hover:bg-white hover:text-[#F9FAFB]"
     >
       {icon}
     </a>
