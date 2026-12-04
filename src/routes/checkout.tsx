@@ -603,6 +603,8 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
           checkout,
           checkout_flow: checkout.checkout_flow,
           currency: "USD",
+          // Keep the actual PayPal funding source on the server-side draft.
+          payment_method: paymentType === "Card" ? "card" : "paypal",
         },
       },
     );
@@ -788,7 +790,7 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
         email: checkout.email,
         address: checkout.address,
         city: checkout.city,
-        payment_method: "paypal",
+        payment_method: data.paymentMethod === "card" ? "card" : "paypal",
         payment_status: data.paymentStatus,
         subtotal: checkout.subtotal,
         shipping: checkout.shipping_fee,
