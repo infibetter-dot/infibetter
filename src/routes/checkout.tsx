@@ -553,44 +553,75 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
     return checkout;
   }
 
-  function validateStandardCheckout(): boolean {
-    paypalCheckoutModeRef.current = "standard";
+  function validateStandardCheckout(flow: "express" | "standard" = "standard"): boolean {
     const checkoutForm = document.querySelector<HTMLFormElement>("form");
     if (!checkoutForm) {
-      window.alert("Checkout form could not be found. Please refresh and try again.");
+      toast.error("Checkout form could not be found. Please refresh and try again.");
       return false;
     }
 
-    const requiredFields = checkoutForm.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[required]");
-    requiredFields.forEach((field) => {
+    // Clear previous validation state before checking the current form values.
+    const allFields = checkoutForm.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea");
+    allFields.forEach((field) => {
       field.setCustomValidity("");
-      if (field.validity.valueMissing) {
-        field.setCustomValidity("Please fill out this field.");
-      } else if (field.validity.typeMismatch && field instanceof HTMLInputElement && field.type === "email") {
-        field.setCustomValidity("Please enter a valid email address.");
-      }
+      field.setAttribute("aria-invalid", "false");
+      field.classList.remove("border-red-500", "ring-1", "ring-red-500");
+      const wrapper = field.parentElement;
+      wrapper?.classList.remove("border-red-500", "ring-1", "ring-red-500");
     });
 
-    const phoneInput = checkoutForm.querySelector<HTMLInputElement>('input[name="phone"]');
-    if (phoneInput && !phoneInput.value.trim()) {
-      window.alert("Please enter your phone number before paying.");
-      phoneInput.scrollIntoView({ behavior: "smooth", block: "center" });
-      window.setTimeout(() => phoneInput.focus(), 250);
-      return false;
+    const requiredNames = [
+      "email",
+      "first_name",
+      "last_name",
+      "address",
+      "city",
+      "postal_code",
+      "phone",
+    ];
+
+    // Billing fields are required only when the customer chooses a separate address.
+    if (!billingSameAsShipping) {
+      requiredNames.push(
+        "billing_address",
+        "billing_city",
+        "billing_postal_code",
+      );
     }
 
-    const firstInvalid = checkoutForm.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(":invalid");
-    if (firstInvalid) {
-      window.alert("Please complete your contact and delivery information before paying.");
+    const invalidFields: Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> = [];
+    for (const name of requiredNames) {
+      const field = checkoutForm.elements.namedItem(name);
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) continue;
+
+      const value = field.value.trim();
+      let invalid = value.length === 0;
+      if (name === "email" && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        invalid = true;
+      }
+      if (name === "phone" && value && (value.replace(/\D/g, "").length < 7 || value.replace(/\D/g, "").length > 15)) {
+        invalid = true;
+      }
+
+      if (invalid) {
+        field.setAttribute("aria-invalid", "true");
+        field.classList.add("border-red-500", "ring-1", "ring-red-500");
+        if (name === "phone") {
+          field.parentElement?.classList.add("border-red-500", "ring-1", "ring-red-500");
+        }
+        invalidFields.push(field);
+      }
+    }
+
+    if (invalidFields.length > 0) {
+      const firstInvalid = invalidFields[0];
+      toast.error("Please complete the highlighted contact and delivery fields.");
       firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
-      window.setTimeout(() => {
-        firstInvalid.focus();
-        firstInvalid.reportValidity();
-      }, 250);
+      window.setTimeout(() => firstInvalid.focus({ preventScroll: true }), 350);
       return false;
     }
 
-    paypalCheckoutModeRef.current = "standard";
+    paypalCheckoutModeRef.current = flow;
     return true;
   }
 
@@ -851,6 +882,13 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
         <PayPalScriptProvider options={PAYPAL_OPTIONS}>
           <form
             onSubmit={handleSubmit}
+            onInput={(event) => {
+              const field = event.target;
+              if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return;
+              field.setAttribute("aria-invalid", "false");
+              field.classList.remove("border-red-500", "ring-1", "ring-red-500");
+              field.parentElement?.classList.remove("border-red-500", "ring-1", "ring-red-500");
+            }}
             className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_410px] lg:items-stretch lg:gap-0"
           >
           <div className="contents lg:block lg:space-y-0 lg:py-7 lg:pr-10">
@@ -963,15 +1001,18 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
               )}
             </section>
 
-            <section className="mx-auto mb-5 w-full max-w-[450px]">
+            <section className="mx-auto mb-5 w-[calc(100%-40px)] max-w-[450px] sm:w-full">
               <h2 className="mb-2.5 text-center text-[13px] font-semibold tracking-[-0.01em] text-[#252525]">Express Checkout</h2>
-              <div className="mx-auto grid w-full grid-cols-1 items-stretch gap-2">
+              <div className="mx-auto grid w-[82%] max-w-[300px] grid-cols-1 items-stretch gap-2 sm:w-full sm:max-w-none">
                 <div className="w-full min-w-0 overflow-hidden rounded-lg">
                   <PayPalButtons
                     fundingSource={FUNDING.PAYPAL}
                     disabled={submitting}
                     style={{ layout: "vertical", shape: "rect", color: "gold", label: "paypal", height: 42 }}
                     onClick={async (_data, actions) => {
+                      // Express Checkout must not require Contact, Delivery,
+                      // or Billing fields from the standard checkout form.
+                      // Mark this PayPal order as express before createOrder runs.
                       paypalCheckoutModeRef.current = "express";
                       return actions.resolve();
                     }}
@@ -987,6 +1028,9 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
                     disabled={submitting}
                     style={{ layout: "vertical", shape: "rect", label: "pay", height: 42 }}
                     onClick={async (_data, actions) => {
+                      // Express Checkout must not require Contact, Delivery,
+                      // or Billing fields from the standard checkout form.
+                      // Mark this PayPal order as express before createOrder runs.
                       paypalCheckoutModeRef.current = "express";
                       return actions.resolve();
                     }}
