@@ -707,20 +707,29 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
         "paypal-capture-order",
         { body: { orderId: orderID } },
       );
-      if (error || !data?.success || !data?.dbOrderId) {
+      const captureCompleted =
+        data?.captureStatus === "COMPLETED" &&
+        data?.paymentConfirmed === true &&
+        data?.paymentStatus === "paid";
+
+      const capturePending =
+        data?.captureStatus === "PENDING" &&
+        data?.paymentStatus === "pending";
+
+      // A pending capture is a saved draft, not a confirmed payment.
+      // The Capture function intentionally returns success:false for this state.
+      if (
+        error ||
+        !data?.dbOrderId ||
+        (!captureCompleted && !capturePending)
+      ) {
         console.error("PAYPAL CHECKOUT FAILED", { error, data });
         throw new Error(data?.error ?? "Unable to confirm payment and save your order.");
       }
-      if (!["COMPLETED", "PENDING"].includes(data.captureStatus)) {
-        throw new Error("PayPal capture has not been accepted.");
-      }
 
-      // Only count a completed, non-pending payment as a Purchase.
-      // Deduplicate by the database order ID in this browser.
-      if (
-        data.captureStatus === "COMPLETED" &&
-        data.paymentStatus !== "pending"
-      ) {
+      // Only a PayPal Capture COMPLETED response confirmed by the backend
+      // may trigger Meta/GA4 Purchase events.
+      if (captureCompleted) {
         const purchaseEventKey = `infibetter_purchase_tracked_${data.dbOrderId}`;
         if (!localStorage.getItem(purchaseEventKey)) {
           trackMetaEvent(
@@ -788,8 +797,8 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
         estimated_delivery: deliveryRange,
         items: checkout.items,
       }));
-      if (data.paymentStatus === "pending") {
-        toast.info("Order received. PayPal payment is pending review.");
+      if (capturePending) {
+        toast.info("Your order was saved, but PayPal has not confirmed the payment yet. Please do not treat it as paid.");
       } else {
         toast.success("Payment confirmed and order saved.");
       }
@@ -840,7 +849,7 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
         <PayPalScriptProvider options={PAYPAL_OPTIONS}>
           <form
             onSubmit={handleSubmit}
-            className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_410px] lg:gap-0"
+            className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_410px] lg:items-stretch lg:gap-0"
           >
           <div className="contents lg:block lg:space-y-0 lg:py-7 lg:pr-10">
             <div className="mx-auto w-full max-w-[500px]">
@@ -1412,7 +1421,7 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
           </div>
 
           <aside className="hidden lg:relative lg:isolate lg:block lg:min-h-screen lg:self-stretch lg:bg-transparent lg:px-7 lg:py-8 lg:before:absolute lg:before:top-0 lg:before:bottom-[-56px] lg:before:left-0 lg:before:right-[min(-2rem,calc((70rem-100vw)/2))] lg:before:bg-[#f6f6f6] lg:before:content-['']">
-            <div className="relative z-10 order-10 bg-transparent py-5 sm:py-6 lg:order-none lg:py-0">
+            <div className="relative z-10 order-10 bg-transparent py-5 sm:py-6 lg:sticky lg:top-6 lg:order-none lg:self-start lg:py-0">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-semibold tracking-[-0.02em]">
                   Order summary

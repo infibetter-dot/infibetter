@@ -28,7 +28,8 @@ import {
   Search,
   Settings,
   ShoppingBag,
-  TicketPercent,
+  TicketPercent,
+
   Megaphone,
   UserRound,
   Users,
@@ -58,11 +59,40 @@ type Period = "today" | "yesterday" | 7 | 14 | 30;
 type Order = {
   id: string;
   status: string | null;
+  checkout_status?: string | null;
+  payment_method?: string | null;
+  payment_status?: string | null;
+  is_hidden?: boolean | null;
   total: number | null;
   created_at: string;
   full_name?: string | null;
   phone?: string | null;
 };
+
+type PaypalCheckoutSession = {
+  id: string;
+  paypal_order_id: string | null;
+  currency: string | null;
+  amount: number | null;
+  status: string | null;
+  db_order_id: string | null;
+  created_at: string;
+  captured_at: string | null;
+};
+
+type RecentItem = {
+  id: string;
+  kind: "order" | "paypal_session";
+  created_at: string;
+  total: number | null;
+  status: string | null;
+  full_name: string;
+  phone: string | null;
+  reference: string;
+  currency?: string | null;
+};
+
+type RecentFilter = "all" | "orders" | "paypal";
 
 type ChartPoint = {
   date: string;
@@ -254,6 +284,9 @@ function AccountPage() {
   const [period, setPeriod] =
     useState<Period>(7);
 
+  const [recentFilter, setRecentFilter] =
+    useState<RecentFilter>("all");
+
   const [mobileSidebar, setMobileSidebar] =
     useState(false);
 
@@ -352,7 +385,7 @@ function AccountPage() {
         await supabase
           .from("orders")
           .select(
-            "id, status, total, created_at, is_hidden",
+            "id, status, checkout_status, total, created_at, is_hidden",
           )
           .eq("is_hidden", false)
           .gte(
@@ -370,7 +403,9 @@ function AccountPage() {
 
       if (error) throw error;
 
-      return (data ?? []) as Order[];
+      return ((data ?? []) as Order[]).filter(
+        (order) => order.checkout_status !== "draft",
+      );
     },
   });
 
@@ -416,18 +451,111 @@ function AccountPage() {
 
       const { data, error } = await supabase
         .from("orders")
-        .select("id, status, total, created_at, is_hidden, full_name, phone")
-        .eq("is_hidden", false)
+        .select("id, status, checkout_status, payment_method, payment_status, total, created_at, is_hidden, full_name, phone")
         .gte("created_at", start.toISOString())
         .lt("created_at", end.toISOString())
         .order("created_at", { ascending: false })
-        .limit(5);
+        .limit(100);
 
       if (error) throw error;
 
-      return (data ?? []) as Order[];
+      // Show visible orders plus PayPal draft checkouts, even if a draft
+      // was marked hidden by an earlier checkout flow. Filter before limit(5)
+      // so hidden non-draft rows cannot push drafts out of the recent list.
+      return ((data ?? []) as Order[])
+        .filter((order) => {
+          const isPaypalDraft =
+            String(order.payment_method ?? "").toLowerCase() === "paypal" &&
+            String(order.checkout_status ?? "").toLowerCase() === "draft";
+
+          return order.is_hidden !== true || isPaypalDraft;
+        })
+        .slice(0, 5);
     },
   });
+
+  /* =======================================================
+     PAYPAL CHECKOUT SESSIONS
+     Always load unpaid sessions, independent of analytics period.
+  ======================================================= */
+
+  const paypalSessionsQ = useQuery({
+    queryKey: ["admin-dashboard-paypal-unpaid-sessions", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("paypal_checkout_sessions")
+        .select(
+          "id, paypal_order_id, currency, amount, status, db_order_id, created_at, captured_at",
+        )
+        .is("captured_at", null)
+        .order("created_at", { ascending: false })
+        .limit(200);
+
+      if (error) throw error;
+
+      return (data ?? []) as PaypalCheckoutSession[];
+    },
+    refetchInterval: 30_000,
+  });
+
+  /* =======================================================
+     MERGED RECENT ACTIVITY
+  ======================================================= */
+
+  const recentItems = useMemo<RecentItem[]>(() => {
+    const orderItems: RecentItem[] = (recentOrdersQ.data ?? [])
+      .filter((order) => {
+        const isPaypalDraft =
+          String(order.payment_method ?? "").toLowerCase() === "paypal" &&
+          String(order.checkout_status ?? "").toLowerCase() === "draft";
+
+        // PayPal drafts are represented by their checkout-session record below.
+        return !isPaypalDraft;
+      })
+      .map((order) => ({
+        id: order.id,
+        kind: "order",
+        created_at: order.created_at,
+        total: order.total,
+        status: order.status,
+        full_name: order.full_name || "Khách hàng",
+        phone: order.phone ?? null,
+        reference: order.id.slice(0, 8),
+      }));
+
+    const sessionItems: RecentItem[] = (paypalSessionsQ.data ?? []).map(
+      (session) => ({
+        id: session.id,
+        kind: "paypal_session",
+        created_at: session.created_at,
+        total: session.amount,
+        status: session.status,
+        full_name: "PayPal Checkout",
+        phone: null,
+        reference: session.paypal_order_id || session.id.slice(0, 8),
+        currency: session.currency,
+      }),
+    );
+
+    return [...orderItems, ...sessionItems].sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() -
+        new Date(a.created_at).getTime(),
+    );
+  }, [recentOrdersQ.data, paypalSessionsQ.data]);
+
+  const filteredRecentItems = useMemo(() => {
+    if (recentFilter === "orders") {
+      return recentItems.filter((item) => item.kind === "order");
+    }
+
+    if (recentFilter === "paypal") {
+      return recentItems.filter((item) => item.kind === "paypal_session");
+    }
+
+    return recentItems;
+  }, [recentItems, recentFilter]);
 
   /* =======================================================
      PRODUCTS COUNT
@@ -518,9 +646,8 @@ function AccountPage() {
     const validOrders =
       orders.filter(
         (order) =>
-          !isCancelled(
-            order.status,
-          ),
+          order.checkout_status !== "draft" &&
+          !isCancelled(order.status),
       );
 
     const revenue =
@@ -796,6 +923,7 @@ function AccountPage() {
   const loading =
     ordersQ.isLoading ||
     recentOrdersQ.isLoading ||
+    paypalSessionsQ.isLoading ||
     productsQ.isLoading ||
     categoriesQ.isLoading ||
     customersQ.isLoading;
@@ -1602,18 +1730,46 @@ function AccountPage() {
           ================================================= */}
 
           <section className="mt-3 rounded-2xl border border-[#E7E4DD] bg-white sm:mt-5 sm:rounded-[26px]">
-            <div className="flex items-center justify-between gap-3 border-b border-[#ECEAE5] px-3 py-2.5 sm:px-5 sm:py-3">
-              <h2 className="min-w-0 text-sm font-semibold tracking-tight text-[#30332F] sm:text-base">
-                Đơn hàng gần đây
-              </h2>
+            <div className="border-b border-[#ECEAE5] px-3 py-2.5 sm:px-5 sm:py-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="min-w-0 text-sm font-semibold tracking-tight text-[#30332F] sm:text-base">
+                  Đơn hàng gần đây
+                </h2>
 
-              <Link
-                to="/admin/orders"
-                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#58734F] transition hover:text-[#2F3528] sm:text-xs"
-              >
-                Xem tất cả
-                <span aria-hidden="true">→</span>
-              </Link>
+                <Link
+                  to="/admin/orders"
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[#58734F] transition hover:text-[#2F3528] sm:text-xs"
+                >
+                  Xem tất cả
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {([
+                  { value: "all", label: "Tất cả" },
+                  { value: "orders", label: "Đơn hàng" },
+                  { value: "paypal", label: "PayPal Checkout", count: paypalSessionsQ.data?.length ?? 0 },
+                ] as const).map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setRecentFilter(item.value)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[10px] font-medium transition ${
+                      recentFilter === item.value
+                        ? "border-[#2F3528] bg-[#2F3528] text-white"
+                        : "border-[#E7E4DD] bg-white text-neutral-500 hover:border-[#C9D4C2] hover:text-[#48633F]"
+                    }`}
+                  >
+                    {item.label}
+                    {"count" in item && (
+                      <span className={recentFilter === item.value ? "text-white/80" : "text-neutral-400"}>
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* DESKTOP */}
@@ -1649,7 +1805,7 @@ function AccountPage() {
                 </thead>
 
                 <tbody>
-                  {recentOrdersQ.isLoading ? (
+                  {recentOrdersQ.isLoading || paypalSessionsQ.isLoading ? (
                     <tr>
                       <td
                         colSpan={6}
@@ -1659,15 +1815,11 @@ function AccountPage() {
                         hàng...
                       </td>
                     </tr>
-                  ) : recentOrdersQ
-                      .data
-                      ?.length ? (
-                    recentOrdersQ.data.map(
+                  ) : filteredRecentItems.length ? (
+                    filteredRecentItems.map(
                       (order) => (
                         <tr
-                          key={
-                            order.id
-                          }
+                          key={`${order.kind}-${order.id}`}
                           className="
                             border-b
                             border-[#F0EEE9]
@@ -1678,18 +1830,20 @@ function AccountPage() {
                           <td className="px-6 py-4">
                             <span className="font-mono text-xs font-medium text-[#30332F]">
                               #
-                              {order.id.slice(
-                                0,
-                                8,
-                              )}
+                              {order.reference}
                             </span>
                           </td>
 
                           <td className="px-6 py-4">
                             <p className="text-xs font-medium text-[#30332F]">
-                              {order.full_name || "-"}
+                              {order.full_name}
                             </p>
-                            {order.phone && (
+                            {order.kind === "paypal_session" && (
+                              <p className="mt-0.5 max-w-[180px] truncate text-[10px] text-neutral-400">
+                                PayPal Order ID
+                              </p>
+                            )}
+                            {order.kind === "order" && order.phone && (
                               <p className="mt-0.5 text-[10px] text-neutral-400">
                                 {order.phone}
                               </p>
@@ -1701,12 +1855,9 @@ function AccountPage() {
                           </td>
 
                           <td className="px-6 py-4 text-sm font-medium text-[#30332F]">
-                            {formatUSDFromVND(
-                              Number(
-                                order.total ??
-                                  0,
-                              ),
-                            )}
+                            {order.kind === "paypal_session"
+                              ? `${Number(order.total ?? 0).toFixed(2)} ${order.currency || "USD"}`
+                              : formatUSDFromVND(Number(order.total ?? 0))}
                           </td>
 
                           <td className="px-6 py-4">
@@ -1718,14 +1869,14 @@ function AccountPage() {
                                 py-1
                                 text-[10px]
                                 font-medium
-                                ${getStatusClass(
-                                  order.status,
-                                )}
+                                ${order.kind === "paypal_session"
+                                  ? "bg-amber-50 text-amber-700"
+                                  : getStatusClass(order.status)}
                               `}
                             >
-                              {getStatusLabel(
-                                order.status,
-                              )}
+                              {order.kind === "paypal_session"
+                                ? "Checkout session · Chưa thanh toán"
+                                : getStatusLabel(order.status)}
                             </span>
                           </td>
 
@@ -1743,7 +1894,7 @@ function AccountPage() {
                   ) : (
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={6}
                         className="px-6 py-12 text-center text-sm text-neutral-400"
                       >
                         Chưa có đơn
@@ -1758,31 +1909,25 @@ function AccountPage() {
             {/* MOBILE */}
 
             <div className="divide-y divide-[#F0EEE9] md:hidden">
-              {recentOrdersQ.data
-                ?.length ? (
-                recentOrdersQ.data.map(
+              {filteredRecentItems.length ? (
+                filteredRecentItems.map(
                   (order) => (
                     <div
-                      key={
-                        order.id
-                      }
+                      key={`${order.kind}-${order.id}`}
                       className="p-3.5 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <p className="font-mono text-xs font-medium text-[#30332F]">
                             #
-                            {order.id.slice(
-                              0,
-                              8,
-                            )}
+                            {order.reference}
                           </p>
 
                           <p className="mt-0.5 text-[10px] text-neutral-400">
                             {formatOrderDateTime(order.created_at)}
                           </p>
                           <p className="mt-1 text-xs font-semibold text-[#30332F]">
-                            {order.full_name || "Khách hàng"}
+                            {order.full_name}
                           </p>
                         </div>
 
@@ -1794,25 +1939,22 @@ function AccountPage() {
                             py-1
                             text-[10px]
                             font-medium
-                            ${getStatusClass(
-                              order.status,
-                            )}
+                            ${order.kind === "paypal_session"
+                              ? "bg-amber-50 text-amber-700"
+                              : getStatusClass(order.status)}
                           `}
                         >
-                          {getStatusLabel(
-                            order.status,
-                          )}
+                          {order.kind === "paypal_session"
+                            ? "Checkout session · Chưa thanh toán"
+                            : getStatusLabel(order.status)}
                         </span>
                       </div>
 
                       <div className="mt-4 flex items-center justify-between">
                         <p className="text-base font-semibold text-[#30332F]">
-                          {formatUSDFromVND(
-                            Number(
-                              order.total ??
-                                0,
-                            ),
-                          )}
+                          {order.kind === "paypal_session"
+                            ? `${Number(order.total ?? 0).toFixed(2)} ${order.currency || "USD"}`
+                            : formatUSDFromVND(Number(order.total ?? 0))}
                         </p>
 
                         <Link

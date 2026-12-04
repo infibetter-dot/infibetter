@@ -4,9 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 
-const formatUSD = (amount: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
-
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -44,6 +41,21 @@ import {
   SelectValue,
 
 } from "@/components/ui/select";
+
+const formatUSD = (amount: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount);
+
+// PayPal orders are actionable only after the backend confirms a completed capture.
+const isPaypalOrder = (order: any) =>
+  String(order?.payment_method ?? "").toLowerCase() === "paypal";
+
+const isPaypalPaymentConfirmed = (order: any) =>
+  !isPaypalOrder(order) ||
+  (String(order?.payment_status ?? "").toLowerCase() === "paid" &&
+    String(order?.checkout_status ?? "").toLowerCase() === "completed");
+
+const isPaypalUnconfirmed = (order: any) =>
+  isPaypalOrder(order) && !isPaypalPaymentConfirmed(order);
 
 
 
@@ -142,78 +154,118 @@ function OrdersAdminPage() {
 
 
   const { data, isLoading, error, refetch } = useQuery({
-
     queryKey: ["admin-orders"],
     refetchInterval: 15000,
     refetchOnWindowFocus: true,
     staleTime: 0,
-
     queryFn: async () => {
-
-      const [{ data: orders, error: orderError }, { data: items, error: itemError }] =
-
-        await Promise.all([
-
-          supabase.from("orders").select("*").order("created_at", { ascending: false }),
-
-          supabase.from("order_items").select("*"),
-
-        ]);
-
-
+      const [
+        { data: orders, error: orderError },
+        { data: items, error: itemError },
+        { data: sessions, error: sessionError },
+      ] = await Promise.all([
+        supabase.from("orders").select("*").order("created_at", { ascending: false }),
+        supabase.from("order_items").select("*"),
+        supabase.from("paypal_checkout_sessions").select("*").order("created_at", { ascending: false }),
+      ]);
 
       if (orderError) throw orderError;
-
       if (itemError) throw itemError;
+      // Keep normal orders usable even if the optional checkout-session query is unavailable.
+      if (sessionError) {
+        throw new Error(`Không thể tải PayPal checkout sessions: ${sessionError.message}`);
+      }
 
-
-
-      return Promise.all(
-
+      const normalizedOrders = await Promise.all(
         (orders ?? []).map(async (order) => {
-
           let shippingVoucherValue = 0;
-
-
-
           if (order.shipping_voucher_code) {
-
             const { data: voucher } = await supabase
-
               .from("vouchers")
-
               .select("value")
-
               .eq("code", order.shipping_voucher_code)
-
               .maybeSingle();
-
-
-
             shippingVoucherValue = Number(voucher?.value ?? 0);
-
           }
 
-
-
           return {
-
             ...order,
-
+            is_checkout_session: false,
             shipping_voucher_value: shippingVoucherValue,
-
             order_items: (items ?? []).filter((item) => item.order_id === order.id),
-
           };
-
         }),
-
       );
 
+      // Show only orphan sessions. If an order row already exists for this PayPal ID,
+      // the order row is the single source of truth and the session must not duplicate it.
+      const orderIds = new Set((orders ?? []).map((order) => String(order.id)));
+      const paypalIds = new Set(
+        (orders ?? [])
+          .map((order) => String(order.paypal_order_id ?? ""))
+          .filter(Boolean),
+      );
+
+      const orphanSessions = (sessions ?? [])
+        .filter((session) => {
+          const linkedOrderId = String(session.db_order_id ?? "");
+          const paypalOrderId = String(session.paypal_order_id ?? "");
+          return !(
+            (linkedOrderId && orderIds.has(linkedOrderId)) ||
+            (paypalOrderId && paypalIds.has(paypalOrderId))
+          );
+        })
+        .map((session) => {
+          const snapshot = session.checkout_snapshot ?? {};
+          const customer = snapshot.customer ?? {};
+          const delivery = snapshot.delivery ?? {};
+          const sessionItems = Array.isArray(snapshot.items) ? snapshot.items : [];
+          return {
+            id: `checkout-${session.id}`,
+            checkout_session_id: session.id,
+            is_checkout_session: true,
+            is_hidden: false,
+            created_at: session.created_at,
+            full_name: customer.full_name ?? snapshot.full_name ?? null,
+            email: customer.email ?? snapshot.email ?? null,
+            phone: customer.phone ?? snapshot.phone ?? null,
+            address: delivery.address ?? snapshot.address ?? null,
+            ward: delivery.ward ?? null,
+            district: delivery.district ?? null,
+            city: delivery.city ?? null,
+            notes: delivery.notes ?? null,
+            payment_method: "paypal",
+            payment_status: "pending",
+            checkout_status: "draft",
+            session_status: session.status ?? "CREATED",
+            status: "pending",
+            paypal_order_id: session.paypal_order_id ?? null,
+            subtotal: Number(snapshot.subtotal ?? 0),
+            shipping_fee: Number(snapshot.shipping_fee ?? 0),
+            discount_amount: Number(snapshot.discount_amount ?? snapshot.total_discount ?? 0),
+            total: Number(snapshot.total ?? session.amount ?? 0),
+            currency: snapshot.currency ?? "USD",
+            discount_voucher_code: snapshot.voucher?.code ?? null,
+            shipping_voucher_code: snapshot.shipping_voucher_code ?? null,
+            shipping_voucher_value: 0,
+            order_items: sessionItems.map((item: any, index: number) => ({
+              id: `${session.id}-${index}`,
+              product_id: item.product_id ?? null,
+              product_name: item.name ?? item.product_name ?? "Product",
+              product_image: item.product_image ?? null,
+              color_name: item.plug_type ?? item.variant ?? null,
+              quantity: Number(item.quantity ?? 1),
+              unit_price: Number(item.unit_price ?? 0),
+              line_total: Number(item.line_total ?? 0),
+            })),
+          };
+        });
+
+      return [...normalizedOrders, ...orphanSessions].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
     },
-
   });
-
 
 
   const isMatchDate = (orderDate: string) => {
@@ -302,11 +354,17 @@ function OrdersAdminPage() {
 
     return (data ?? []).filter((order) => {
 
+      const isPaypalDraft =
+        String(order.payment_method ?? "").toLowerCase() === "paypal" &&
+        String(order.checkout_status ?? "").toLowerCase() === "draft";
+
       if (Boolean(order.is_hidden) !== showHiddenOrders) return false;
 
       if (!isMatchDate(order.created_at)) return false;
 
-      if (statusFilter !== "all" && order.status !== statusFilter) return false;
+      if (statusFilter === "paypal_draft") {
+        if (!isPaypalDraft) return false;
+      } else if (statusFilter !== "all" && order.status !== statusFilter) return false;
 
       if (!keyword) return true;
 
@@ -321,6 +379,8 @@ function OrdersAdminPage() {
         order.phone,
 
         order.email,
+        order.paypal_order_id,
+        order.checkout_session_id,
 
       ].some((value) => String(value ?? "").toLowerCase().includes(keyword));
 
@@ -360,23 +420,32 @@ function OrdersAdminPage() {
 
 
 
+  // Do not count unpaid, pending-capture, or draft PayPal checkouts as revenue.
   const totalRevenue = filteredOrders
-
-    .filter((order) => order.status !== "cancelled")
-
+    .filter((order) =>
+      order.status !== "cancelled" &&
+      (!isPaypalOrder(order) || isPaypalPaymentConfirmed(order)) &&
+      order.checkout_status !== "draft"
+    )
     .reduce((sum, order) => sum + Number(order.total ?? 0), 0);
+
+  const paypalDraftCount = filteredOrders.filter(
+    (order) =>
+      String(order.payment_method ?? "").toLowerCase() === "paypal" &&
+      String(order.checkout_status ?? "").toLowerCase() === "draft",
+  ).length;
 
 
 
   const counts = {
 
-    pending: filteredOrders.filter((o) => o.status === "pending").length,
+    pending: filteredOrders.filter((o) => !o.is_checkout_session && o.status === "pending").length,
 
-    processing: filteredOrders.filter((o) => o.status === "processing").length,
+    processing: filteredOrders.filter((o) => !o.is_checkout_session && o.status === "processing").length,
 
-    completed: filteredOrders.filter((o) => o.status === "completed").length,
+    completed: filteredOrders.filter((o) => !o.is_checkout_session && o.status === "completed").length,
 
-    cancelled: filteredOrders.filter((o) => o.status === "cancelled").length,
+    cancelled: filteredOrders.filter((o) => !o.is_checkout_session && o.status === "cancelled").length,
 
   };
 
@@ -396,6 +465,11 @@ function OrdersAdminPage() {
 
 
 
+    if (order.is_checkout_session) {
+      alert("Đây là checkout session chưa thanh toán, không thể cập nhật trạng thái đơn hàng.");
+      return;
+    }
+
     const transitions: Record<string, string[]> = {
 
       pending: ["processing", "cancelled"],
@@ -411,6 +485,11 @@ function OrdersAdminPage() {
     };
 
 
+
+    if (isPaypalOrder(order) && newStatus === "processing" && !isPaypalPaymentConfirmed(order)) {
+      alert("PayPal chưa xác nhận thanh toán COMPLETED. Đơn hàng không thể chuyển sang xử lý.");
+      return;
+    }
 
     if (!(transitions[order.status] ?? []).includes(newStatus)) {
 
@@ -475,6 +554,10 @@ function OrdersAdminPage() {
 
 
   async function toggleOrderVisibility(order: any) {
+    if (order.is_checkout_session) {
+      alert("Checkout session chỉ để theo dõi, không thể ẩn hoặc cập nhật như đơn hàng.");
+      return;
+    }
     const nextHidden = !Boolean(order.is_hidden);
     const actionLabel = nextHidden ? "ẩn" : "khôi phục";
     const confirmed = window.confirm(
@@ -513,9 +596,11 @@ function OrdersAdminPage() {
   }
 
   function handlePrint() {
-
+    if (selectedOrder && isPaypalUnconfirmed(selectedOrder)) {
+      alert("Không thể in hóa đơn: PayPal chưa xác nhận thanh toán COMPLETED.");
+      return;
+    }
     window.print();
-
   }
 
 
@@ -593,30 +678,31 @@ function OrdersAdminPage() {
         </section>
 
         {/* KPI summary */}
-        <section className="mb-3 grid grid-cols-3 gap-1.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6">
+        <section className="mb-3 grid grid-cols-3 gap-1.5 sm:mb-6 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
           {[
-            ["Tổng đơn hàng", String(filteredOrders.length), Package, "bg-slate-100 text-slate-700"],
+            ["Đơn hàng & checkout", String(filteredOrders.length), Package, "bg-slate-100 text-slate-700"],
             ["Doanh thu", formatUSD(totalRevenue), Gift, "bg-emerald-50 text-emerald-700"],
             ["Chờ xác nhận", String(counts.pending), Circle, "bg-amber-50 text-amber-700"],
             ["Đang xử lý", String(counts.processing), Package, "bg-sky-50 text-sky-700"],
             ["Hoàn thành", String(counts.completed), PackageCheck, "bg-emerald-50 text-emerald-700"],
             ["Đơn hủy", String(counts.cancelled), XCircle, "bg-rose-50 text-rose-700"],
+            ["PayPal nháp", String(paypalDraftCount), Circle, "bg-amber-50 text-amber-700"],
           ].map(([label, value, Icon, iconStyle]) => {
             const CardIcon = Icon as typeof Package;
             return (
               <div
                 key={String(label)}
-                className="flex min-h-[68px] min-w-0 flex-col justify-between rounded-lg border border-slate-200/80 bg-white p-2 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:min-h-[124px] sm:rounded-2xl sm:p-4"
+                className="flex min-h-[56px] min-w-0 flex-col justify-between rounded-lg border border-slate-200/80 bg-white p-1.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:min-h-[88px] sm:rounded-xl sm:p-3"
               >
                 <div className="flex items-center justify-between gap-1 sm:items-start sm:gap-2">
                   <p className="min-w-0 text-[8px] font-semibold leading-3 text-slate-500 sm:text-xs sm:leading-4">
                     {label}
                   </p>
-                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md sm:h-8 sm:w-8 sm:rounded-xl ${iconStyle}`}>
+                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md sm:h-7 sm:w-7 sm:rounded-lg ${iconStyle}`}>
                     <CardIcon className="h-3 w-3 sm:h-4 sm:w-4" />
                   </span>
                 </div>
-                <p className="mt-1 truncate text-sm font-bold leading-tight tracking-[-0.035em] text-slate-950 sm:mt-2 sm:text-2xl">
+                <p className="mt-1 truncate text-sm font-bold leading-tight tracking-[-0.035em] text-slate-950 sm:mt-1.5 sm:text-xl">
                   {value}
                 </p>
               </div>
@@ -696,6 +782,7 @@ function OrdersAdminPage() {
               className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 sm:h-11 sm:rounded-xl sm:px-3 sm:text-sm sm:focus:ring-4"
             >
               <option value="all">Tất cả trạng thái</option>
+              <option value="paypal_draft">PayPal chưa thanh toán</option>
               <option value="pending">Chờ xác nhận</option>
               <option value="processing">Đã xử lý</option>
               <option value="shipping">Đang giao</option>
@@ -742,7 +829,12 @@ function OrdersAdminPage() {
                       <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[8px] font-semibold uppercase text-blue-700">
                         {order.payment_method || "Payment"}
                       </span>
-                      <button
+                      {order.payment_method === "paypal" && order.checkout_status === "draft" && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[8px] font-bold text-amber-800">
+                          {order.is_checkout_session ? "CHECKOUT SESSION" : "DRAFT"}
+                        </span>
+                      )}
+                      {!order.is_checkout_session && <button
                         type="button"
                         aria-label={order.is_hidden ? "Khôi phục đơn hàng" : "Ẩn đơn hàng"}
                         title={order.is_hidden ? "Khôi phục đơn hàng" : "Ẩn đơn hàng"}
@@ -751,7 +843,7 @@ function OrdersAdminPage() {
                         className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
                       >
                         {order.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      </button>
+                      </button>}
                     </div>
                   </div>
 
@@ -764,8 +856,11 @@ function OrdersAdminPage() {
                         {order.full_name || "-"}
                       </p>
                       <p className="mt-0.5 break-all text-[9px] text-slate-500">
-                        {order.phone || order.email || "-"}
+                        {order.phone || "-"}
                       </p>
+                      {order.email && (
+                        <p className="mt-0.5 break-all text-[9px] text-slate-500">{order.email}</p>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
@@ -781,8 +876,12 @@ function OrdersAdminPage() {
                               ? "text-amber-700"
                               : "text-neutral-500"
                         }`}>
-                          {order.payment_status === "paid"
-                            ? "Đã thanh toán"
+                          {isPaypalUnconfirmed(order) && order.checkout_status === "draft"
+                            ? "Đơn nháp · Chưa thanh toán"
+                            : isPaypalUnconfirmed(order)
+                              ? "PayPal chưa xác nhận thanh toán"
+                              : order.payment_status === "paid"
+                              ? "Đã thanh toán"
                             : order.payment_status === "pending" && order.payment_method === "paypal"
                               ? "PayPal đang chờ xác nhận"
                               : order.payment_status === "partial"
@@ -825,7 +924,11 @@ function OrdersAdminPage() {
                     )}
 
                     <div className="grid grid-cols-2 items-stretch gap-1 pt-0">
-                      <Select
+                      {order.is_checkout_session ? (
+                        <span className="col-span-1 inline-flex min-h-8 items-center justify-center rounded-md border border-amber-200 bg-amber-50 px-2 text-center text-[9px] font-semibold text-amber-800">
+                          Checkout chưa hoàn tất
+                        </span>
+                      ) : <Select
                         value={order.status}
                         disabled={updatingOrderId === order.id}
                         onValueChange={(value) => updateOrderStatus(order.id, value)}
@@ -841,7 +944,9 @@ function OrdersAdminPage() {
                           {order.status === "pending" && (
                             <>
                               <SelectItem value="pending" disabled>Chờ xác nhận</SelectItem>
-                              <SelectItem value="processing">Xử lý đơn hàng</SelectItem>
+                              {isPaypalPaymentConfirmed(order) && (
+                                <SelectItem value="processing">Xử lý đơn hàng</SelectItem>
+                              )}
                               <SelectItem value="cancelled">Hủy đơn</SelectItem>
                             </>
                           )}
@@ -866,7 +971,7 @@ function OrdersAdminPage() {
                             <SelectItem value="cancelled" disabled>Đã hủy</SelectItem>
                           )}
                         </SelectContent>
-                      </Select>
+                      </Select>}
 
                       <button
                         type="button"
@@ -933,7 +1038,11 @@ function OrdersAdminPage() {
                         <td className="px-3 py-3 align-middle text-center">
                           <div className="flex flex-col items-center justify-center gap-1">
                             <span className="inline-flex rounded-md bg-neutral-100 px-2 py-1 text-[9px] font-bold uppercase text-neutral-700">{order.payment_method || "-"}</span>
-                            {order.payment_status === "paid" ? (
+                            {isPaypalUnconfirmed(order) && order.checkout_status === "draft" ? (
+                              <span className="text-[9px] font-semibold text-amber-700">● {order.is_checkout_session ? "Checkout session · Chưa thanh toán" : "Đơn nháp · Chưa thanh toán"}</span>
+                            ) : isPaypalUnconfirmed(order) ? (
+                              <span className="text-[9px] font-semibold text-amber-600">● PayPal chưa xác nhận thanh toán</span>
+                            ) : order.payment_status === "paid" ? (
                               <span className="text-[9px] font-medium text-emerald-700">● Đã thanh toán</span>
                             ) : order.payment_status === "pending" && order.payment_method === "paypal" ? (
                               <span className="text-[9px] font-medium text-amber-600">● PayPal đang chờ xác nhận</span>
@@ -965,7 +1074,11 @@ function OrdersAdminPage() {
                           <span className="whitespace-nowrap text-xs font-bold">{formatUSD(Number(order.total ?? 0))}</span>
                         </td>
                         <td className="px-3 py-3 align-middle text-center">
-                          <Select
+                          {order.is_checkout_session ? (
+                            <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-semibold text-amber-800">
+                              Checkout chưa hoàn tất
+                            </span>
+                          ) : <Select
                             value={order.status}
                             disabled={updatingOrderId === order.id}
                             onValueChange={(value) => updateOrderStatus(order.id, value)}
@@ -978,7 +1091,9 @@ function OrdersAdminPage() {
                               {order.status === "pending" && (
                                 <>
                                   <SelectItem value="pending" disabled>Chờ xác nhận</SelectItem>
-                                  <SelectItem value="processing">Xử lý đơn hàng</SelectItem>
+                                  {isPaypalPaymentConfirmed(order) && (
+                                    <SelectItem value="processing">Xử lý đơn hàng</SelectItem>
+                                  )}
                                   <SelectItem value="cancelled">Hủy đơn</SelectItem>
                                 </>
                               )}
@@ -999,7 +1114,7 @@ function OrdersAdminPage() {
                               {order.status === "completed" && <SelectItem value="completed" disabled>Hoàn thành</SelectItem>}
                               {order.status === "cancelled" && <SelectItem value="cancelled" disabled>Đã hủy</SelectItem>}
                             </SelectContent>
-                          </Select>
+                          </Select>}
                         </td>
                         <td className="px-4 py-4 align-middle">
                           {order.admin_note ? (
@@ -1012,7 +1127,7 @@ function OrdersAdminPage() {
                         </td>
                         <td className="px-3 py-3 text-center align-middle">
                           <div className="mx-auto inline-flex items-center justify-center gap-1.5">
-                            <button
+                            {!order.is_checkout_session && <button
                               type="button"
                               title={order.is_hidden ? "Khôi phục đơn hàng" : "Ẩn đơn hàng"}
                               aria-label={order.is_hidden ? "Khôi phục đơn hàng" : "Ẩn đơn hàng"}
@@ -1021,7 +1136,7 @@ function OrdersAdminPage() {
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
                             >
                               {order.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                            </button>
+                            </button>}
                             <button
                               type="button"
                               title="Xem chi tiết đơn hàng"
@@ -1204,14 +1319,17 @@ function OrdersAdminPage() {
                   type="button"
 
                   onClick={handlePrint}
+                  disabled={isPaypalUnconfirmed(selectedOrder)}
 
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 px-3 text-[9px] font-semibold hover:bg-neutral-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 px-3 text-[9px] font-semibold hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
 
                 >
 
                   <Printer className="h-3.5 w-3.5" />
 
-                  Print invoice
+                  {isPaypalUnconfirmed(selectedOrder)
+                    ? "Chưa thể in hóa đơn"
+                    : "Print invoice"}
 
                 </button>
 
@@ -1247,6 +1365,16 @@ function OrdersAdminPage() {
             </div>
 
             <div id="invoice-print" className="space-y-5 p-4 sm:p-5 print:p-4">
+              {isPaypalUnconfirmed(selectedOrder) && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+                  PAYPAL CHƯA XÁC NHẬN THANH TOÁN — Chỉ khi PayPal trả về COMPLETED thì đơn mới được xem là đã thanh toán. Không xử lý giao hàng và không in hóa đơn.
+                  {selectedOrder.paypal_order_id && (
+                    <p className="mt-1 break-all font-mono text-[10px] font-normal">
+                      PayPal Order ID: {selectedOrder.paypal_order_id}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="flex items-start justify-between border-b border-neutral-200 pb-4">
 
