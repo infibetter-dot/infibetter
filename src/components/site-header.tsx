@@ -1,6 +1,7 @@
 ﻿import { Link, useRouterState } from "@tanstack/react-router";
 
 import CartDrawer from "@/components/cart/CartDrawer";
+import logoInfi from "@/assets/hero/logo_infi.png";
 
 import {
 
@@ -964,7 +965,7 @@ export function SiteHeader() {
 
             flex
 
-            h-[54px]
+            h-[70px]
 
             items-center
 
@@ -976,11 +977,11 @@ export function SiteHeader() {
 
             bg-white
 
-            px-3
+            px-4
 
             shadow-[0_2px_12px_rgba(15,23,42,0.06)]
 
-            sm:h-[58px]
+            sm:h-[70px]
 
             sm:px-4
 
@@ -1003,42 +1004,19 @@ export function SiteHeader() {
         >
 
           {/* LOGO */}
-
-
           <Link
-
             to="/"
-
             onClick={() => {
-
               setActiveMenu(null);
-
               setMobileOpen(false);
-
             }}
-
-            className="
-
-              shrink-0
-
-              text-[18px]
-
-              font-bold
-
-              tracking-[-0.055em]
-
-              text-[#111827]
-
-              sm:text-[20px]
-
-              lg:text-[24px]
-
-            "
-
+            className="flex shrink-0 items-center"
           >
-
-            INFIBETTER
-
+            <img
+              src={logoInfi}
+              alt="INFIBETTER"
+              className="h-[26px] w-auto object-contain sm:h-[28px] lg:h-[32px]"
+            />
           </Link>
 
 
@@ -1136,7 +1114,7 @@ export function SiteHeader() {
           {/* ACTIONS */}
 
 
-          <div className="ml-auto flex items-center gap-1 sm:gap-1.5 lg:gap-3">
+          <div className="ml-auto flex items-center gap-3 sm:gap-3 lg:gap-3">
 
             {searchOpen && (
 
@@ -1266,9 +1244,9 @@ export function SiteHeader() {
 
                 <X
 
-                  size={16}
+                  size={20}
 
-                  strokeWidth={1.7}
+                  strokeWidth={1.6}
 
                 />
 
@@ -1276,9 +1254,9 @@ export function SiteHeader() {
 
                 <Search
 
-                  size={16}
+                  size={20}
 
-                  strokeWidth={1.7}
+                  strokeWidth={1.6}
 
                 />
 
@@ -1335,9 +1313,9 @@ export function SiteHeader() {
 
               <ShoppingBag
 
-                size={16}
+                size={20}
 
-                strokeWidth={1.7}
+                strokeWidth={1.6}
 
               />
 
@@ -1347,35 +1325,13 @@ export function SiteHeader() {
                 <span
 
                   className="
-
                     absolute
-
-                    right-0
-
-                    top-0
-
-                    flex
-
-                    h-3.5
-
-                    min-w-3.5
-
-                    items-center
-
-                    justify-center
-
-                    rounded-full
-
-                    bg-[#0877E8]
-
-                    px-1
-
-                    text-[7px]
-
-                    font-bold
-
-                    text-white
-
+                    -right-0.5
+                    -top-0.5
+                    text-[9px]
+                    font-medium
+                    leading-none
+                    text-[#334155]
                   "
 
                 >
@@ -1436,11 +1392,11 @@ export function SiteHeader() {
 
               {mobileOpen ? (
 
-                <X size={17} />
+                <X size={20} strokeWidth={1.6} />
 
               ) : (
 
-                <Menu size={17} />
+                <Menu size={20} strokeWidth={1.6} />
 
               )}
 

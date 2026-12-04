@@ -181,21 +181,15 @@ export default function CartDrawer({
         );
 
         const uniqueProducts = (relatedProducts ?? [])
-          .filter((product) => {
-            const rawProduct =
-              product as unknown as Record<string, unknown>;
-
-            return (
+          .filter(
+            (product) =>
               product.id &&
-              rawProduct.is_active === true &&
-              rawProduct.status !== "hidden" &&
               !cartIds.has(String(product.id)) &&
               product.image_url &&
               (product.stock === null ||
                 Number(product.stock) > 0) &&
-              Number(product.price) > 0
-            );
-          })
+              Number(product.price) > 0,
+          )
           .filter(
             (product, index, all) =>
               all.findIndex(
@@ -334,7 +328,7 @@ export default function CartDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[2147483000] isolate bg-white">
+    <div className="fixed inset-0 z-[9999] isolate">
 
       {/* ======================================================
           OVERLAY
@@ -358,11 +352,11 @@ export default function CartDrawer({
       <aside
         className="
           absolute
-          inset-0
+          inset-y-0
+          right-0
           z-10
           grid
           h-[100dvh]
-          min-h-0
           w-full
           max-w-[430px]
           grid-rows-[68px_minmax(0,1fr)_auto]
@@ -530,33 +524,30 @@ export default function CartDrawer({
                     <article
                       key={itemKey}
                       className="
-                        flex gap-3.5
+                        grid
+                        grid-cols-[76px_minmax(0,1fr)_76px]
+                        items-center
+                        gap-3
                         border-b border-[#EEEEEE]
-                        py-2.5
-                        first:pt-1
+                        py-4
+                        first:pt-2
                         last:border-b-0
                       "
                     >
-
                       {/* PRODUCT IMAGE */}
-
                       <div
                         className="
-                          h-[84px] w-[84px]
-                          shrink-0
-                          overflow-hidden
-                          rounded-[9px]
-                          bg-[#FAFAFA]
+                          flex h-[76px] w-[76px]
+                          shrink-0 items-center justify-center
+                          overflow-hidden rounded-[10px]
+                          bg-[#F7F7F7]
                         "
                       >
                         {item.image ? (
                           <img
                             src={item.image}
                             alt={item.name}
-                            className="
-                              h-full w-full
-                              object-cover
-                            "
+                            className="h-full w-full object-contain p-1.5"
                           />
                         ) : (
                           <div className="flex h-full items-center justify-center text-[10px] text-[#999999]">
@@ -566,201 +557,100 @@ export default function CartDrawer({
                       </div>
 
                       {/* PRODUCT DETAILS */}
+                      <div className="flex min-w-0 flex-col self-stretch py-0.5">
+                        <h3
+                          className="
+                            line-clamp-2
+                            text-[13px]
+                            font-semibold
+                            leading-[1.35]
+                            tracking-[-0.02em]
+                            text-[#202020]
+                          "
+                        >
+                          {item.name}
+                        </h3>
 
-                      <div className="min-w-0 flex-1">
+                        {/* CONFIGURATION */}
+                        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          {item.colorName && (
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[#777777]">
+                              {item.colorHex && (
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/10"
+                                  style={{ backgroundColor: item.colorHex }}
+                                />
+                              )}
+                              <span className="truncate">{item.colorName}</span>
+                            </span>
+                          )}
 
-                        <div className="flex items-start justify-between gap-2">
+                          {item.plugType && (
+                            <span className="text-[11px] leading-4 text-[#777777]">
+                              {item.plugType}
+                            </span>
+                          )}
 
-                          <div className="min-w-0">
+                          {item.deviceModelName && (
+                            <span className="text-[11px] leading-4 text-[#777777]">
+                              {item.deviceModelName}
+                            </span>
+                          )}
+                        </div>
 
-                            <h3
-                              className="
-                                line-clamp-2
-                                text-[13px]
-                                font-semibold
-                                leading-[1.4]
-                                tracking-[-0.015em]
-                                text-[#171717]
-                              "
-                            >
-                              {item.name}
-                            </h3>
+                        {/* PRICE */}
+                        <p className="mt-auto pt-2 text-[13px] font-semibold tracking-[-0.02em] text-[#171717]">
+                          {formatUSD(item.price * item.quantity)} USD
+                        </p>
+                      </div>
 
-                            {/* COLOR */}
+                      {/* QUANTITY + REMOVE */}
+                      <div className="flex h-full min-h-[76px] flex-col items-end justify-between py-0.5">
+                        <div className="flex h-[30px] w-[76px] items-center justify-between rounded-full border border-[#E5E5E5] bg-white px-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQuantity(
+                                item.id,
+                                item.quantity - 1,
+                                configuration,
+                              )
+                            }
+                            aria-label="Decrease quantity"
+                            className="flex h-7 w-6 items-center justify-center rounded-full text-[#777777] transition hover:bg-[#F5F5F5] hover:text-black"
+                          >
+                            <Minus className="h-3 w-3" strokeWidth={1.6} />
+                          </button>
 
-                            {item.colorName && (
-                              <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#777777]">
-
-                                {item.colorHex && (
-                                  <span
-                                    className="
-                                      h-3 w-3
-                                      shrink-0
-                                      rounded-full
-                                      border border-black/10
-                                    "
-                                    style={{
-                                      backgroundColor:
-                                        item.colorHex,
-                                    }}
-                                  />
-                                )}
-
-                                <span>{item.colorName}</span>
-
-                              </div>
-                            )}
-
-                            {/* PLUG TYPE */}
-
-                            {item.plugType && (
-                              <p className="mt-1 text-[11px] text-[#777777]">
-                                Plug type:{" "}
-                                <span className="font-medium text-[#333333]">
-                                  {item.plugType}
-                                </span>
-                              </p>
-                            )}
-
-                            {/* DEVICE MODEL */}
-
-                            {item.deviceModelName && (
-                              <p className="mt-1 text-[11px] text-[#777777]">
-                                Model:{" "}
-                                <span className="font-medium text-[#333333]">
-                                  {item.deviceModelName}
-                                </span>
-                              </p>
-                            )}
-
-                          </div>
-
-                          {/* REMOVE */}
+                          <span className="min-w-[14px] text-center text-[12px] font-medium tabular-nums text-[#222222]">
+                            {item.quantity}
+                          </span>
 
                           <button
                             type="button"
                             onClick={() =>
-                              remove(item.id, configuration)
+                              setQuantity(
+                                item.id,
+                                item.quantity + 1,
+                                configuration,
+                              )
                             }
-                            aria-label={`Remove ${item.name}`}
-                            className="
-                              flex h-6 w-6
-                              shrink-0
-                              items-center justify-center
-                              rounded-full
-                              text-[#AAAAAA]
-                              transition
-                              hover:bg-[#F5F5F5]
-                              hover:text-[#222222]
-                            "
+                            aria-label="Increase quantity"
+                            className="flex h-7 w-6 items-center justify-center rounded-full text-[#777777] transition hover:bg-[#F5F5F5] hover:text-black"
                           >
-                            <X
-                              className="h-3.5 w-3.5"
-                              strokeWidth={1.8}
-                            />
+                            <Plus className="h-3 w-3" strokeWidth={1.6} />
                           </button>
-
                         </div>
 
-                        {/* QUANTITY + PRICE */}
-
-                        <div
-                          className="
-                            mt-3
-                            flex
-                            items-center
-                            justify-between
-                            gap-2
-                          "
+                        <button
+                          type="button"
+                          onClick={() => remove(item.id, configuration)}
+                          aria-label={`Remove ${item.name}`}
+                          className="whitespace-nowrap text-[11px] text-[#888888] underline underline-offset-2 transition hover:text-[#171717]"
                         >
-
-                          {/* QUANTITY */}
-
-                          <div
-                            className="
-                              flex h-[30px]
-                              items-center
-                              overflow-hidden
-                              rounded-full
-                              border border-[#DDDDDD]
-                            "
-                          >
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQuantity(
-                                  item.id,
-                                  item.quantity - 1,
-                                  configuration,
-                                )
-                              }
-                              aria-label="Decrease quantity"
-                              className="
-                                flex h-full w-[30px]
-                                items-center justify-center
-                                text-[#666666]
-                                hover:bg-[#F5F5F5]
-                              "
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-
-                            <span
-                              className="
-                                flex h-full min-w-[30px]
-                                items-center justify-center
-                                border-x border-[#DDDDDD]
-                                text-[12px]
-                                font-medium
-                                text-[#171717]
-                              "
-                            >
-                              {item.quantity}
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQuantity(
-                                  item.id,
-                                  item.quantity + 1,
-                                  configuration,
-                                )
-                              }
-                              aria-label="Increase quantity"
-                              className="
-                                flex h-full w-[30px]
-                                items-center justify-center
-                                text-[#666666]
-                                hover:bg-[#F5F5F5]
-                              "
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-
-                          </div>
-
-                          {/* PRICE */}
-
-                          <p
-                            className="
-                              whitespace-nowrap
-                              text-[13px]
-                              font-semibold
-                              tracking-[-0.02em]
-                              text-[#171717]
-                            "
-                          >
-                            {formatUSD(
-                              item.price * item.quantity,
-                            )}
-                          </p>
-
-                        </div>
-
+                          Remove
+                        </button>
                       </div>
-
                     </article>
 
                   );
@@ -776,10 +666,16 @@ export default function CartDrawer({
 
             {items.length > 0 && (
               <section
-                className="mt-3 bg-transparent"
+                className="
+                  mt-3
+                  overflow-hidden
+                  rounded-[14px]
+                  border border-[#E7E9E8]
+                  bg-white
+                "
                 aria-label="Optional complimentary order benefits"
               >
-                <div className="px-0 py-1">
+                <div className="px-3.5 py-3.5">
                   {/* SECTION HEADING */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -829,13 +725,8 @@ export default function CartDrawer({
                       </span>
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1.5">
-                      <span className="flex items-baseline gap-1.5">
-                        <span className="text-[9px] text-[#A0A5A2] line-through">
-                          $7.00
-                        </span>
-                        <span className="text-[12px] font-bold tracking-[-0.02em] text-[#00845D]">
-                          FREE
-                        </span>
+                      <span className="text-[12px] font-bold tracking-[-0.02em] text-[#00845D]">
+                        FREE
                       </span>
                       <span className={`flex h-[19px] w-[19px] items-center justify-center rounded-full border transition-colors ${includeMysteryGift ? "border-[#00845D] bg-[#00845D] text-white" : "border-[#D4D9D6] bg-white text-transparent"}`}>
                         <Check className="h-3 w-3" strokeWidth={2.5} />
@@ -862,11 +753,10 @@ export default function CartDrawer({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[12px] font-semibold leading-tight text-[#252A27]">
-                        Free Shipping + Shipping Insurance
+                        Delivery Protection
                       </span>
                       <span className="mt-1 block text-[9px] leading-[1.4] text-[#858B87]">
-                        <span className="block">6 to 10 business days</span>
-                        <span className="block">Tracking number provided + Guaranteed compensation for loss</span>
+                        Extra peace of mind for your delivery
                       </span>
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1.5">
@@ -1149,31 +1039,22 @@ export default function CartDrawer({
             className="
               relative
               z-20
-              min-h-0
-              max-h-[72dvh]
-              overflow-x-hidden
-              overflow-y-auto
-              overscroll-contain
-              touch-pan-y
               shrink-0
               border-t
               border-[#E7E7E7]
               bg-white
               px-4
-              pt-2
-              pb-[calc(80px+env(safe-area-inset-bottom))]
-              [scrollbar-width:thin]
-              sm:max-h-none
-              sm:overflow-visible
+              pt-2.5
+              pb-[calc(8px+env(safe-area-inset-bottom))]
               sm:px-6
-              sm:pt-2.5
-              sm:pb-[calc(16px+env(safe-area-inset-bottom))]
+              sm:pt-3
+              sm:pb-[calc(12px+env(safe-area-inset-bottom))]
             "
           >
 
             {/* SUBTOTAL */}
 
-            <div className="space-y-1">
+            <div className="space-y-0.5">
 
               <div className="flex items-center justify-between text-[12px]">
 
@@ -1205,7 +1086,7 @@ export default function CartDrawer({
 
             {/* DIVIDER */}
 
-            <div className="my-1.5 border-t border-[#E8E8E8]" />
+            <div className="my-2 border-t border-[#E8E8E8]" />
 
             {/* TOTAL */}
 
@@ -1215,7 +1096,7 @@ export default function CartDrawer({
 
                 <span
                   className="
-                    text-[18px]
+                    text-[16px]
                     font-semibold
                     tracking-[-0.035em]
                     text-[#171717]
@@ -1232,7 +1113,7 @@ export default function CartDrawer({
 
               <span
                 className="
-                  text-[19px]
+                  text-[18px]
                   font-semibold
                   tracking-[-0.035em]
                   text-[#171717]
@@ -1249,7 +1130,7 @@ export default function CartDrawer({
               type="button"
               onClick={onPayPal}
               className="
-                mt-2
+                mt-2.5
                 flex
                 h-[42px]
                 w-full
@@ -1279,123 +1160,111 @@ export default function CartDrawer({
 
             {/* PAYPAL + PAYMENT METHODS */}
 
-            <div className="mt-1 flex flex-col items-center">
+            <div className="mt-1.5 flex flex-col items-center">
 
               {/* PAYPAL BRANDING */}
-              <div className="flex items-center justify-center gap-1">
-                <span className="text-[10px] italic text-[#888888]">
+              <div className="flex h-4 items-center justify-center gap-1">
+                <span className="text-[9px] italic text-[#888888]">
                   Powered by
                 </span>
-                <span className="text-[14px] font-bold italic text-[#003087]">
+                <span className="text-[13px] font-bold italic text-[#003087]">
                   PayPal
                 </span>
               </div>
 
               {/* PAYMENT METHODS */}
               <div
-                className="
-                  mt-1
-                  flex h-[28px] w-full
-                  items-center justify-center
-                  gap-1.5
-                "
+                className="mt-1 flex w-full items-center justify-center"
                 aria-label="Accepted payment methods"
               >
-                {/* Clip the built-in whitespace in the payment-logo image
-                    so the actual card marks appear larger on mobile. */}
-                <div className="flex h-[27px] w-[220px] max-w-[calc(100%-42px)] items-center justify-center overflow-hidden">
-                  <img
-                    src="/payment-methods/all%20card.png"
-                    alt="Accepted payment methods"
-                    loading="lazy"
-                    className="
-                      h-[25px]
-                      w-[220px]
-                      max-w-none
-                      object-contain
-                    "
-                  />
-                </div>
-
-                <span className="shrink-0 text-[11px] font-medium text-[#777777]">
-                  +more
-                </span>
+                <img
+                  src="/payment-methods/all%20card.png"
+                  alt="Accepted payment methods"
+                  loading="lazy"
+                  className="block h-[27px] w-full max-w-[250px] object-contain object-center"
+                />
               </div>
 
             </div>
 
             
 {/* PREMIUM CUSTOMER ASSURANCE */}
+
             <section
-              aria-label="Customer assurance"
               className="
                 mt-2
-                mb-1
                 overflow-hidden
-                rounded-xl
-                border border-[#E3E8EC]
-                bg-gradient-to-b from-[#FFFFFF] to-[#FAFBFC]
-                shadow-[0_2px_10px_rgba(15,23,42,0.04)]
+                rounded-[11px]
+                border border-[#E6E7E9]
+                bg-white
               "
             >
-              <div className="px-3.5 py-3">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-[10px] font-bold tracking-[0.13em] text-[#202A35]">
-                      SHOP WITH CONFIDENCE
-                    </h3>
-                    <p className="mt-0.5 text-[9px] text-[#7A8490]">
-                      Support you can count on
-                    </p>
-                  </div>
-                  <div className="inline-flex items-center gap-1 rounded-full border border-[#DCEFE8] bg-[#F3FBF7] px-2 py-1">
+              <div className="px-3 py-2">
+
+                {/* HEADER */}
+                <div className="mb-1.5 flex items-center justify-between">
+                  <h3 className="text-[10px] font-bold tracking-[0.12em] text-[#252525]">
+                    CUSTOMER ASSURANCE
+                  </h3>
+
+                  <div className="flex items-center gap-1">
                     <ShieldCheck
-                      className="h-[12px] w-[12px] text-[#008F65]"
+                      className="h-[13px] w-[13px] text-[#008F65]"
                       strokeWidth={2}
                     />
-                    <span className="text-[8px] font-bold tracking-[0.06em] text-[#28765D]">
+                    <span className="text-[9px] font-semibold tracking-[0.04em] text-[#777777]">
                       INFIBETTER
                     </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 divide-x divide-[#E7EBEF]">
-                  <div className="flex flex-col items-center px-1.5 text-center">
-                    <div className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F8]">
-                      <ShieldCheck className="h-[17px] w-[17px] text-[#334155]" strokeWidth={1.7} />
-                    </div>
-                    <span className="text-[11px] font-bold tracking-[-0.02em] text-[#202A35]">
-                      1 YEAR
+                {/* CUSTOMER BENEFITS */}
+                <div className="grid grid-cols-3 divide-x divide-[#EAEAEA]">
+
+                  {/* WARRANTY */}
+                  <div className="flex flex-col items-center px-1.5">
+                    <ShieldCheck
+                      className="h-[18px] w-[18px] text-[#333333]"
+                      strokeWidth={1.5}
+                    />
+                    <span className="mt-1.5 text-[11px] font-bold tracking-[-0.02em] text-[#252525]">
+                      01 YEAR
                     </span>
-                    <span className="mt-0.5 text-[9px] font-medium leading-tight text-[#788391]">
+                    <span className="mt-0.5 text-center text-[9px] font-medium leading-tight text-[#858585]">
                       Product Warranty
                     </span>
                   </div>
 
-                  <div className="flex flex-col items-center px-1.5 text-center">
-                    <div className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F8]">
-                      <RefreshCcw className="h-[17px] w-[17px] text-[#334155]" strokeWidth={1.7} />
-                    </div>
-                    <span className="text-[11px] font-bold tracking-[-0.02em] text-[#202A35]">
+                  {/* REPLACEMENT */}
+                  <div className="flex flex-col items-center px-1.5">
+                    <RefreshCcw
+                      className="h-[18px] w-[18px] text-[#333333]"
+                      strokeWidth={1.5}
+                    />
+                    <span className="mt-1.5 text-[11px] font-bold tracking-[-0.02em] text-[#252525]">
                       30 DAYS
                     </span>
-                    <span className="mt-0.5 text-[9px] font-medium leading-tight text-[#788391]">
+                    <span className="mt-0.5 text-center text-[9px] font-medium leading-tight text-[#858585]">
                       Replacement
                     </span>
                   </div>
 
-                  <div className="flex flex-col items-center px-1.5 text-center">
-                    <div className="mb-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F5F8]">
-                      <PackageCheck className="h-[17px] w-[17px] text-[#334155]" strokeWidth={1.7} />
-                    </div>
-                    <span className="text-[11px] font-bold tracking-[-0.02em] text-[#202A35]">
+                  {/* TRACKING */}
+                  <div className="flex flex-col items-center px-1.5">
+                    <PackageCheck
+                      className="h-[18px] w-[18px] text-[#333333]"
+                      strokeWidth={1.5}
+                    />
+                    <span className="mt-1.5 text-[11px] font-bold tracking-[-0.02em] text-[#252525]">
                       FREE
                     </span>
-                    <span className="mt-0.5 text-[9px] font-medium leading-tight text-[#788391]">
+                    <span className="mt-0.5 text-center text-[9px] font-medium leading-tight text-[#858585]">
                       Order Tracking
                     </span>
                   </div>
+
                 </div>
+
               </div>
             </section>
 
