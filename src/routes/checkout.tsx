@@ -6,6 +6,7 @@ import {
 
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import CartDrawer from "@/components/cart/CartDrawer";
+import logoInfi from "@/assets/hero/logo_infi.png";
 
 import {
   ChevronDown,
@@ -811,17 +812,17 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
 
   return (
     <div className="min-h-screen bg-white text-[#111]">
-      {/* Minimal NOMAD checkout header — uses the existing public branding asset. */}
+      {/* Minimal INFIBETTER checkout header. */}
       <header className="w-full border-b border-[#e8e8e8] bg-white">
         <div className="mx-auto flex h-[72px] w-full max-w-[1120px] items-center justify-between px-7 sm:px-8">
           <Link
             to="/"
             aria-label="Go to homepage"
-            className="-ml-5 inline-flex items-center"
+            className="ml-0 inline-flex items-center sm:ml-[43px]"
           >
             <img
-              src="/branding/Logo%20name.png"
-              alt="NOMAD"
+              src={logoInfi}
+              alt="INFIBETTER"
               className="block h-auto w-[132px] max-w-[42vw] object-contain object-left"
             />
           </Link>
