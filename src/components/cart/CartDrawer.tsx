@@ -185,6 +185,10 @@ export default function CartDrawer({
             (product) =>
               product.id &&
               !cartIds.has(String(product.id)) &&
+              // Match Admin/Checkout product visibility:
+              // only active products that are not marked as hidden may be recommended.
+              product.is_active === true &&
+              product.status !== "hidden" &&
               product.image_url &&
               (product.stock === null ||
                 Number(product.stock) > 0) &&

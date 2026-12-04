@@ -41,9 +41,9 @@ const PAYPAL_OPTIONS = {
   currency: "USD",
   intent: "capture",
   locale: "en_US",
-  // Only load the PayPal Buttons component.
-  // The Debit/Credit Card option below is rendered as a PayPal funding button.
-  components: "buttons",
+  // Load both PayPal Buttons and Card Fields.
+  // The checkout renders FUNDING.CARD and requires the Card Fields SDK component.
+  components: "buttons,card-fields",
   "disable-funding": "venmo",
 };
 
@@ -963,7 +963,7 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
               )}
             </section>
 
-            <section className="mx-auto mb-5 w-full max-w-[380px] lg:hidden">
+            <section className="mx-auto mb-5 w-full max-w-[450px]">
               <h2 className="mb-2.5 text-center text-[13px] font-semibold tracking-[-0.01em] text-[#252525]">Express Checkout</h2>
               <div className="mx-auto grid w-full grid-cols-1 items-stretch gap-2">
                 <div className="w-full min-w-0 overflow-hidden rounded-lg">
@@ -1170,7 +1170,7 @@ const [offerProducts, setOfferProducts] = useState<CheckoutOfferProduct[]>([]);
                       <img
                         src="/payment-methods/all%20card.png"
                         alt="Accepted cards: Visa, Mastercard, American Express and UnionPay"
-                        className="h-[30px] w-auto max-w-[150px] shrink-0 object-contain"
+                        className="h-[36px] w-auto max-w-[180px] shrink-0 object-contain"
                         loading="eager"
                       />
                     </button>

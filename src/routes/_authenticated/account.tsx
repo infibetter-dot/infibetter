@@ -62,6 +62,7 @@ type Order = {
   checkout_status?: string | null;
   payment_method?: string | null;
   payment_status?: string | null;
+  paypal_order_id?: string | null;
   is_hidden?: boolean | null;
   total: number | null;
   created_at: string;
@@ -90,9 +91,12 @@ type RecentItem = {
   phone: string | null;
   reference: string;
   currency?: string | null;
+  isPaypalDraft?: boolean;
+  isPaid?: boolean;
+  isPendingPayment?: boolean;
 };
 
-type RecentFilter = "all" | "orders" | "paypal";
+type RecentFilter = "all" | "orders" | "paypal" | "paid" | "unpaid";
 
 type ChartPoint = {
   date: string;
@@ -451,7 +455,7 @@ function AccountPage() {
 
       const { data, error } = await supabase
         .from("orders")
-        .select("id, status, checkout_status, payment_method, payment_status, total, created_at, is_hidden, full_name, phone")
+        .select("id, status, checkout_status, payment_method, payment_status, paypal_order_id, total, created_at, is_hidden, full_name, phone")
         .gte("created_at", start.toISOString())
         .lt("created_at", end.toISOString())
         .order("created_at", { ascending: false })
@@ -459,18 +463,25 @@ function AccountPage() {
 
       if (error) throw error;
 
-      // Show visible orders plus PayPal draft checkouts, even if a draft
-      // was marked hidden by an earlier checkout flow. Filter before limit(5)
-      // so hidden non-draft rows cannot push drafts out of the recent list.
+      // Show visible orders, PayPal/Card drafts, and every paid order.
+      // Paid orders remain visible even if an earlier checkout flow marked
+      // the row hidden. Keep a larger recent set so linked sessions can dedupe.
       return ((data ?? []) as Order[])
         .filter((order) => {
-          const isPaypalDraft =
-            String(order.payment_method ?? "").toLowerCase() === "paypal" &&
-            String(order.checkout_status ?? "").toLowerCase() === "draft";
+          const checkoutStatus = String(order.checkout_status ?? "").toLowerCase();
+          const paymentMethod = String(order.payment_method ?? "").toLowerCase();
+          const paymentStatus = String(order.payment_status ?? "").toLowerCase();
 
-          return order.is_hidden !== true || isPaypalDraft;
+          const isCheckoutDraft =
+            checkoutStatus === "draft" &&
+            (paymentMethod === "paypal" || paymentMethod === "card");
+
+          const isPaidOrder =
+            paymentStatus === "paid" || checkoutStatus === "completed";
+
+          return order.is_hidden !== true || isCheckoutDraft || isPaidOrder;
         })
-        .slice(0, 5);
+        .slice(0, 100);
     },
   });
 
@@ -504,16 +515,21 @@ function AccountPage() {
   ======================================================= */
 
   const recentItems = useMemo<RecentItem[]>(() => {
-    const orderItems: RecentItem[] = (recentOrdersQ.data ?? [])
-      .filter((order) => {
-        const isPaypalDraft =
-          String(order.payment_method ?? "").toLowerCase() === "paypal" &&
-          String(order.checkout_status ?? "").toLowerCase() === "draft";
+    const sourceOrders = recentOrdersQ.data ?? [];
 
-        // PayPal drafts are represented by their checkout-session record below.
-        return !isPaypalDraft;
-      })
-      .map((order) => ({
+    const orderItems: RecentItem[] = sourceOrders.map((order) => {
+      const checkoutStatus = String(order.checkout_status ?? "").toLowerCase();
+      const paymentMethod = String(order.payment_method ?? "").toLowerCase();
+      const paymentStatus = String(order.payment_status ?? "").toLowerCase();
+
+      const isPaypalDraft =
+        checkoutStatus === "draft" &&
+        (paymentMethod === "paypal" || paymentMethod === "card");
+
+      const isPaid =
+        paymentStatus === "paid" || checkoutStatus === "completed";
+
+      return {
         id: order.id,
         kind: "order",
         created_at: order.created_at,
@@ -522,10 +538,30 @@ function AccountPage() {
         full_name: order.full_name || "Khách hàng",
         phone: order.phone ?? null,
         reference: order.id.slice(0, 8),
-      }));
+        isPaypalDraft,
+        isPaid,
+        isPendingPayment:
+          !isPaid &&
+          (isPaypalDraft || paymentStatus === "pending"),
+      };
+    });
 
-    const sessionItems: RecentItem[] = (paypalSessionsQ.data ?? []).map(
-      (session) => ({
+    const linkedOrderIds = new Set(sourceOrders.map((order) => order.id));
+    const linkedPaypalOrderIds = new Set(
+      sourceOrders
+        .map((order) => order.paypal_order_id)
+        .filter((id): id is string => Boolean(id)),
+    );
+
+    // Do not show a linked checkout session as a second row, even if its
+    // captured_at field was not updated after the order was paid.
+    const sessionItems: RecentItem[] = (paypalSessionsQ.data ?? [])
+      .filter(
+        (session) =>
+          (!session.db_order_id || !linkedOrderIds.has(session.db_order_id)) &&
+          (!session.paypal_order_id || !linkedPaypalOrderIds.has(session.paypal_order_id)),
+      )
+      .map((session) => ({
         id: session.id,
         kind: "paypal_session",
         created_at: session.created_at,
@@ -535,26 +571,34 @@ function AccountPage() {
         phone: null,
         reference: session.paypal_order_id || session.id.slice(0, 8),
         currency: session.currency,
-      }),
-    );
+        isPendingPayment: true,
+        isPaid: false,
+      }));
 
-    return [...orderItems, ...sessionItems].sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() -
-        new Date(a.created_at).getTime(),
-    );
+    return [...orderItems, ...sessionItems]
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() -
+          new Date(a.created_at).getTime(),
+      );
   }, [recentOrdersQ.data, paypalSessionsQ.data]);
 
   const filteredRecentItems = useMemo(() => {
+    let items = recentItems;
+
     if (recentFilter === "orders") {
-      return recentItems.filter((item) => item.kind === "order");
+      items = items.filter((item) => item.kind === "order");
+    } else if (recentFilter === "paypal") {
+      items = items.filter((item) => item.kind === "paypal_session");
+    } else if (recentFilter === "paid") {
+      items = items.filter((item) => item.isPaid === true);
+    } else if (recentFilter === "unpaid") {
+      items = items.filter((item) => item.isPendingPayment === true);
     }
 
-    if (recentFilter === "paypal") {
-      return recentItems.filter((item) => item.kind === "paypal_session");
-    }
-
-    return recentItems;
+    // Keep the recent-activity panel compact, but apply the selected filter
+    // before limiting so paid/unpaid results are not hidden by other rows.
+    return items.slice(0, 5);
   }, [recentItems, recentFilter]);
 
   /* =======================================================
@@ -1747,9 +1791,11 @@ function AccountPage() {
 
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {([
-                  { value: "all", label: "Tất cả" },
-                  { value: "orders", label: "Đơn hàng" },
-                  { value: "paypal", label: "PayPal Checkout", count: paypalSessionsQ.data?.length ?? 0 },
+                  { value: "all", label: "Tất cả", count: recentItems.length },
+                  { value: "orders", label: "Đơn hàng", count: recentItems.filter((item) => item.kind === "order").length },
+                  { value: "paypal", label: "PayPal Checkout", count: recentItems.filter((item) => item.kind === "paypal_session").length },
+                  { value: "paid", label: "Đã thanh toán", count: recentItems.filter((item) => item.isPaid === true).length },
+                  { value: "unpaid", label: "Chờ thanh toán", count: recentItems.filter((item) => item.isPendingPayment === true).length },
                 ] as const).map((item) => (
                   <button
                     key={item.value}
@@ -1869,14 +1915,20 @@ function AccountPage() {
                                 py-1
                                 text-[10px]
                                 font-medium
-                                ${order.kind === "paypal_session"
+                                ${order.kind === "paypal_session" || order.isPendingPayment
                                   ? "bg-amber-50 text-amber-700"
-                                  : getStatusClass(order.status)}
+                                  : order.isPaid
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : getStatusClass(order.status)}
                               `}
                             >
                               {order.kind === "paypal_session"
                                 ? "Checkout session · Chưa thanh toán"
-                                : getStatusLabel(order.status)}
+                                : order.isPendingPayment
+                                  ? "Chờ thanh toán"
+                                  : order.isPaid
+                                    ? `Đã thanh toán · ${getStatusLabel(order.status)}`
+                                    : getStatusLabel(order.status)}
                             </span>
                           </td>
 
@@ -1939,14 +1991,20 @@ function AccountPage() {
                             py-1
                             text-[10px]
                             font-medium
-                            ${order.kind === "paypal_session"
+                            ${order.kind === "paypal_session" || order.isPendingPayment
                               ? "bg-amber-50 text-amber-700"
-                              : getStatusClass(order.status)}
+                              : order.isPaid
+                                ? "bg-emerald-50 text-emerald-700"
+                                : getStatusClass(order.status)}
                           `}
                         >
                           {order.kind === "paypal_session"
                             ? "Checkout session · Chưa thanh toán"
-                            : getStatusLabel(order.status)}
+                            : order.isPendingPayment
+                              ? "Chờ thanh toán"
+                              : order.isPaid
+                                ? `Đã thanh toán · ${getStatusLabel(order.status)}`
+                                : getStatusLabel(order.status)}
                         </span>
                       </div>
 
