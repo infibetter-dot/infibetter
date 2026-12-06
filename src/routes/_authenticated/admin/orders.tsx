@@ -58,6 +58,14 @@ const isPaypalPaymentConfirmed = (order: any) =>
 const isPaypalUnconfirmed = (order: any) =>
   isPaypalOrder(order) && !isPaypalPaymentConfirmed(order);
 
+// Payment filter is independent from order-processing status.
+// Any order without a confirmed successful payment is treated as a draft.
+const isPaidOrder = (order: any) =>
+  String(order?.payment_status ?? "").toLowerCase() === "paid" &&
+  (!isPaypalOrder(order) || isPaypalPaymentConfirmed(order));
+
+const isDraftOrder = (order: any) => !isPaidOrder(order);
+
 
 
 export const Route = createFileRoute("/_authenticated/admin/orders")({
@@ -104,18 +112,27 @@ const STATUS_STYLES: Record<string, string> = {
 
 
 
-function getVietnamDate(value: string | Date) {
+// Return a stable YYYY-MM-DD calendar date in Vietnam time.
+// Comparing date keys avoids browser-locale parsing and UTC/local-time drift.
+function getVietnamDateKey(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
 
-  return new Date(
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
 
-    new Date(value).toLocaleString("en-US", {
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
-      timeZone: "Asia/Ho_Chi_Minh",
-
-    }),
-
-  );
-
+function shiftDateKey(dateKey: string, days: number): string {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
 }
 
 
@@ -149,6 +166,8 @@ function OrdersAdminPage() {
   const [search, setSearch] = useState("");
 
   const [statusFilter, setStatusFilter] = useState("all");
+
+  const [paymentFilter, setPaymentFilter] = useState("all");
 
   const [showHiddenOrders, setShowHiddenOrders] = useState(false);
 
@@ -230,81 +249,27 @@ function OrdersAdminPage() {
 
 
   const isMatchDate = (orderDate: string) => {
-
     if (dateFilter === "all") return true;
 
-
-
-    const now = getVietnamDate(new Date());
-
-    const created = getVietnamDate(orderDate);
-
-
-
-    const startToday = new Date(now);
-
-    startToday.setHours(0, 0, 0, 0);
-
-
-
-    const endToday = new Date(now);
-
-    endToday.setHours(23, 59, 59, 999);
-
-
+    const today = getVietnamDateKey(new Date());
+    const createdDate = getVietnamDateKey(orderDate);
+    if (!today || !createdDate) return false;
 
     switch (dateFilter) {
-
       case "today":
-
-        return created >= startToday && created <= endToday;
-
-      case "yesterday": {
-
-        const start = new Date(startToday);
-
-        start.setDate(start.getDate() - 1);
-
-        const end = new Date(endToday);
-
-        end.setDate(end.getDate() - 1);
-
-        return created >= start && created <= end;
-
-      }
-
-      case "7days": {
-
-        const start = new Date(startToday);
-
-        start.setDate(start.getDate() - 6);
-
-        return created >= start;
-
-      }
-
-      case "30days": {
-
-        const start = new Date(startToday);
-
-        start.setDate(start.getDate() - 29);
-
-        return created >= start;
-
-      }
-
+        return createdDate === today;
+      case "yesterday":
+        return createdDate === shiftDateKey(today, -1);
+      case "7days":
+        return createdDate >= shiftDateKey(today, -6) && createdDate <= today;
+      case "30days":
+        return createdDate >= shiftDateKey(today, -29) && createdDate <= today;
       case "thisMonth":
-
-        return created >= new Date(now.getFullYear(), now.getMonth(), 1);
-
+        return createdDate.slice(0, 7) === today.slice(0, 7);
       default:
-
         return true;
-
     }
-
   };
-
 
 
   const filteredOrders = useMemo(() => {
@@ -315,19 +280,16 @@ function OrdersAdminPage() {
 
     return (data ?? []).filter((order) => {
 
-      const isPaypalDraft =
-        isPaypalOrder(order) &&
-        String(order.checkout_status ?? "").toLowerCase() === "draft";
-
-      // Keep PayPal draft checkouts discoverable in the active orders view,
-      // even if an older admin workflow previously marked them hidden.
-      if (Boolean(order.is_hidden) !== showHiddenOrders && !(isPaypalDraft && !showHiddenOrders)) return false;
+      // Payment status filter: draft = not successfully paid; paid = confirmed payment.
+      if (Boolean(order.is_hidden) !== showHiddenOrders) return false;
 
       if (!isMatchDate(order.created_at)) return false;
 
-      if (statusFilter === "paypal_draft") {
-        if (!isPaypalDraft) return false;
-      } else if (statusFilter !== "all" && order.status !== statusFilter) return false;
+      if (paymentFilter === "draft" && !isDraftOrder(order)) return false;
+      if (paymentFilter === "paid" && !isPaidOrder(order)) return false;
+
+      // Order-processing filter is independent of payment status.
+      if (statusFilter !== "all" && order.status !== statusFilter) return false;
 
       if (!keyword) return true;
 
@@ -348,7 +310,7 @@ function OrdersAdminPage() {
 
     });
 
-  }, [data, dateFilter, search, statusFilter, showHiddenOrders]);
+  }, [data, dateFilter, search, paymentFilter, statusFilter, showHiddenOrders]);
 
 
 
@@ -370,7 +332,7 @@ function OrdersAdminPage() {
 
     setCurrentPage(1);
 
-  }, [search, dateFilter, statusFilter, showHiddenOrders]);
+  }, [search, dateFilter, paymentFilter, statusFilter, showHiddenOrders]);
 
 
 
@@ -391,9 +353,8 @@ function OrdersAdminPage() {
     )
     .reduce((sum, order) => sum + Number(order.total ?? 0), 0);
 
-  const paypalDraftCount = filteredOrders.filter(
-    (order) => isPaypalOrder(order) && order.checkout_status === "draft",
-  ).length;
+  const draftCount = filteredOrders.filter(isDraftOrder).length;
+  const paidCount = filteredOrders.filter(isPaidOrder).length;
 
 
 
@@ -637,7 +598,8 @@ function OrdersAdminPage() {
             ["Đang xử lý", String(counts.processing), Package, "bg-sky-50 text-sky-700"],
             ["Hoàn thành", String(counts.completed), PackageCheck, "bg-emerald-50 text-emerald-700"],
             ["Đơn hủy", String(counts.cancelled), XCircle, "bg-rose-50 text-rose-700"],
-            ["PayPal / Card nháp", String(paypalDraftCount), Circle, "bg-amber-50 text-amber-700"],
+            ["Đơn nháp", String(draftCount), Circle, "bg-amber-50 text-amber-700"],
+            ["Đã thanh toán", String(paidCount), PackageCheck, "bg-emerald-50 text-emerald-700"],
           ].map(([label, value, Icon, iconStyle]) => {
             const CardIcon = Icon as typeof Package;
             return (
@@ -701,7 +663,7 @@ function OrdersAdminPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-[minmax(0,1fr)_190px_190px] sm:gap-2.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-[minmax(0,1fr)_170px_170px_190px] sm:gap-2.5">
             <div className="relative col-span-2 min-w-0 sm:col-span-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400 sm:left-3 sm:h-4 sm:w-4" />
               <input
@@ -727,13 +689,23 @@ function OrdersAdminPage() {
             </select>
 
             <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Lọc theo trạng thái"
+              value={paymentFilter}
+              onChange={(e) => setPaymentFilter(e.target.value)}
+              aria-label="Lọc theo thanh toán"
               className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 sm:h-11 sm:rounded-xl sm:px-3 sm:text-sm sm:focus:ring-4"
             >
-              <option value="all">Tất cả trạng thái</option>
-              <option value="paypal_draft">PayPal / Card chưa thanh toán</option>
+              <option value="all">Tất cả thanh toán</option>
+              <option value="draft">Đơn nháp · Chưa thanh toán</option>
+              <option value="paid">Đã thanh toán</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Lọc theo xử lý đơn"
+              className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 sm:h-11 sm:rounded-xl sm:px-3 sm:text-sm sm:focus:ring-4"
+            >
+              <option value="all">Tất cả xử lý đơn</option>
               <option value="pending">Chờ xác nhận</option>
               <option value="processing">Đã xử lý</option>
               <option value="shipping">Đang giao</option>
@@ -780,7 +752,7 @@ function OrdersAdminPage() {
                       <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[8px] font-semibold uppercase text-blue-700">
                         {order.payment_method || "Payment"}
                       </span>
-                      {isPaypalOrder(order) && order.checkout_status === "draft" && (
+                      {isDraftOrder(order) && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[8px] font-bold text-amber-800">
                           DRAFT
                         </span>
@@ -824,7 +796,7 @@ function OrdersAdminPage() {
                               ? "text-amber-700"
                               : "text-neutral-500"
                         }`}>
-                          {isPaypalUnconfirmed(order) && order.checkout_status === "draft"
+                          {isPaypalUnconfirmed(order) && isDraftOrder(order)
                             ? "Đơn nháp · Chưa thanh toán"
                             : isPaypalUnconfirmed(order)
                               ? "PayPal chưa xác nhận thanh toán"
@@ -982,7 +954,7 @@ function OrdersAdminPage() {
                         <td className="px-3 py-3 align-middle text-center">
                           <div className="flex flex-col items-center justify-center gap-1">
                             <span className="inline-flex rounded-md bg-neutral-100 px-2 py-1 text-[9px] font-bold uppercase text-neutral-700">{order.payment_method || "-"}</span>
-                            {isPaypalUnconfirmed(order) && order.checkout_status === "draft" ? (
+                            {isPaypalUnconfirmed(order) && isDraftOrder(order) ? (
                               <span className="text-[9px] font-semibold text-amber-700">● Đơn nháp · Chưa thanh toán</span>
                             ) : isPaypalUnconfirmed(order) ? (
                               <span className="text-[9px] font-semibold text-amber-600">● PayPal chưa xác nhận thanh toán</span>
