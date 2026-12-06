@@ -1,133 +1,190 @@
 ﻿
-import React, { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import React from "react";
 
-import powerStationImage from "@/assets/hero/power_station.png";
+import compactDesign from "@/assets/hero/compact design.png";
+import compactDesignDesktop from "@/assets/hero/compact design_desktop.png";
 
-const PowerStationSection: React.FC = () => {
-  const sectionRef = useRef<HTMLElement | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
+const PRODUCT_URL =
+  "/products/infi-maggo-5-in-1-10000mah-power-bank";
 
-  useEffect(() => {
-    const element = sectionRef.current;
-    if (!element) return;
+const FONT_TEXT =
+  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif';
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true);
-          observer.unobserve(entry.target);
-        }
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -4% 0px" },
-    );
+const FONT_DISPLAY =
+  '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif';
 
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+const WHITE_TEXT_STYLE: React.CSSProperties = {
+  color: "#FFFFFF",
+  WebkitTextFillColor: "#FFFFFF",
+  textShadow: "0 2px 8px rgba(0,0,0,0.65)",
+};
 
+const MagGoSection: React.FC = () => {
   return (
     <section
-      ref={sectionRef}
-      aria-label="Convenient 3-in-1 wireless charging"
-      className={[
-        "relative left-1/2 my-0 w-screen max-w-none -translate-x-1/2 overflow-hidden bg-[#DCEBFA]",
-        "transform-gpu transition-[opacity,transform] duration-[850ms] ease-[cubic-bezier(0.2,0.75,0.25,1)]",
-        "motion-reduce:transform-none motion-reduce:transition-none",
-        isVisible
-          ? "translate-y-0 scale-100 opacity-100"
-          : "translate-y-7 scale-[0.99] opacity-0",
-      ].join(" ")}
+      aria-label="INFI MagGo 5-in-1 10000mAh Power Bank"
+      className="relative left-1/2 my-0 w-screen max-w-none -translate-x-1/2 overflow-hidden bg-[#F5F5F7]"
     >
-      {/* MOBILE 3:4 / DESKTOP UNCHANGED */}
-      <div className="relative aspect-[3/4] w-full overflow-hidden sm:aspect-[16/9] lg:aspect-[16/6.5] xl:aspect-[16/6]">
+      {/* MOBILE BANNER */}
+      <div className="relative aspect-[3/4] w-full overflow-hidden sm:hidden">
         <img
-          src={powerStationImage}
-          alt="MAGCOOL X7 25W 3-in-1 wireless charging stand for iPhone, Apple Watch and AirPods"
+          src={compactDesign}
+          alt="INFI MagGo 5-in-1 10000mAh Magnetic Power Bank"
           width={1086}
           height={1448}
+          loading="lazy"
+          draggable={false}
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-0"
+        />
+
+        {/* DARK OVERLAY */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[42%] bg-gradient-to-b from-black/40 via-black/15 to-transparent" />
+
+        {/* MOBILE CONTENT */}
+        <div className="absolute inset-x-0 top-0 z-10 flex flex-col items-center px-4 pt-[5.5%] text-center">
+
+          {/* BRAND */}
+          <p
+            className="!text-white text-[8px] font-medium uppercase tracking-[0.18em]"
+            style={{
+              fontFamily: FONT_TEXT,
+              fontWeight: 500,
+              ...WHITE_TEXT_STYLE,
+            }}
+          >
+            INFIBETTER · MAGGO SERIES
+          </p>
+
+          {/* HEADLINE */}
+          <h2
+            className="!text-white mt-2 max-w-[330px] text-[clamp(1.5rem,6vw,1.9rem)] font-bold leading-[0.98] tracking-[-0.055em]"
+            style={{
+              fontFamily: FONT_DISPLAY,
+              fontWeight: 700,
+              ...WHITE_TEXT_STYLE,
+            }}
+          >
+            Power More.
+            <span
+              className="!text-white block"
+              style={{
+                color: "#FFFFFF",
+                WebkitTextFillColor: "#FFFFFF",
+              }}
+            >
+              Carry Less.
+            </span>
+          </h2>
+
+          {/* SUBTITLE */}
+          <p
+            className="!text-white mt-2 max-w-[290px] text-[10px] font-normal leading-[1.45]"
+            style={{
+              fontFamily: FONT_TEXT,
+              fontWeight: 400,
+              ...WHITE_TEXT_STYLE,
+            }}
+          >
+            10,000mAh power. Wireless freedom.
+            Everything you need, in one compact design.
+          </p>
+
+          {/* CTA */}
+          <a
+            href={PRODUCT_URL}
+            className="mt-3 inline-flex min-h-9 items-center justify-center rounded-full bg-white px-5 py-2 text-[12px] font-medium text-[#0071E3] transition-colors duration-200 hover:bg-[#F5F5F7] active:bg-[#E5E5EA]"
+            style={{
+              fontFamily: FONT_TEXT,
+              fontWeight: 500,
+              color: "#0071E3",
+              WebkitTextFillColor: "#0071E3",
+            }}
+          >
+            Learn more
+          </a>
+        </div>
+      </div>
+
+      {/* DESKTOP BANNER */}
+      <div className="relative hidden w-full overflow-hidden sm:block sm:aspect-[16/9] lg:aspect-[16/6.5] xl:aspect-[16/6]">
+        <img
+          src={compactDesignDesktop}
+          alt="INFI MagGo 5-in-1 Magnetic Power Bank"
           loading="lazy"
           draggable={false}
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
 
-        {/* HERO CONTENT */}
-        <div className="absolute inset-x-0 top-[clamp(28px,6vh,40px)] z-10 flex justify-center px-4 sm:top-0 sm:px-6 sm:pt-8 lg:px-10 lg:pt-9">
-          <div
-            className={[
-              "w-full max-w-[1120px] text-center",
-              "transition-[opacity,transform] delay-150 duration-700 ease-out",
-              isVisible
-                ? "translate-y-0 opacity-100"
-                : "translate-y-3 opacity-0",
-            ].join(" ")}
-          >
+        {/* DARK OVERLAY */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-black/10 to-transparent" />
+
+        {/* DESKTOP CONTENT */}
+        <div className="absolute inset-x-0 top-0 z-10 flex justify-center px-8 pt-[3%] text-center">
+          <div className="max-w-[650px]">
+
             {/* BRAND */}
             <p
-              className="text-[7px] font-medium uppercase tracking-[0.16em] text-white [text-shadow:0_1px_5px_rgba(0,28,75,0.85)] sm:text-[9px]"
+              className="!text-white text-xs font-medium uppercase tracking-[0.2em]"
               style={{
-                fontFamily:
-                  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_TEXT,
                 fontWeight: 500,
+                ...WHITE_TEXT_STYLE,
               }}
             >
-              INFIBETTER · EVERYDAY WIRELESS CHARGING
+              INFIBETTER · MAGGO SERIES
             </p>
 
             {/* HEADLINE */}
             <h2
-              className="mt-1.5 text-[clamp(1.3rem,2.8vw,2.5rem)] font-bold leading-[1.02] tracking-[-0.045em] text-white [text-shadow:0_2px_9px_rgba(0,28,75,0.8)] sm:mt-3"
+              className="!text-white mt-3 text-[clamp(2.2rem,4vw,3.8rem)] font-bold leading-[1] tracking-[-0.055em]"
               style={{
-                fontFamily:
-                  '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_DISPLAY,
                 fontWeight: 700,
+                ...WHITE_TEXT_STYLE,
               }}
             >
-              A Smarter Way to Charge.
+              Power More.
+              <span
+                className="!text-white block"
+                style={{
+                  color: "#FFFFFF",
+                  WebkitTextFillColor: "#FFFFFF",
+                }}
+              >
+                Carry Less.
+              </span>
             </h2>
 
             {/* SUBTITLE */}
             <p
-              className="mx-auto mt-1.5 max-w-[650px] text-[9px] font-normal leading-[1.4] text-white [text-shadow:0_1px_6px_rgba(0,28,75,0.9)] sm:mt-3 sm:text-[12px]"
+              className="!text-white mt-3 text-sm font-normal"
               style={{
-                fontFamily:
-                  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_TEXT,
                 fontWeight: 400,
+                ...WHITE_TEXT_STYLE,
               }}
             >
-              One stand. Three devices. Zero cable clutter.
+              10,000mAh power. Wireless freedom. Everything in one.
             </p>
 
-            {/* CTA BUTTON - APPLE STYLE */}
-            <div className="mt-3 flex justify-center sm:mt-5 lg:mt-6">
-              <Link
-                to="/products/$slug"
-                params={{ slug: "infi-magcool-x7-25w" }}
-                className="inline-flex min-h-8 items-center justify-center rounded-full bg-white px-4 py-2 text-xs font-medium text-[#0071E3] transition-colors duration-200 hover:bg-[#F5F5F7] active:scale-[0.98]"
-                style={{
-                  fontFamily:
-                    '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
-                  fontWeight: 500,
-                }}
-              >
-                Learn more
-              </Link>
-            </div>
+            {/* CTA */}
+            <a
+              href={PRODUCT_URL}
+              className="mt-5 inline-flex min-h-9 items-center justify-center rounded-full bg-white px-5 py-2 text-[12px] font-medium transition-colors duration-200 hover:bg-[#F5F5F7] active:bg-[#E5E5EA]"
+              style={{
+                fontFamily: FONT_TEXT,
+                fontWeight: 500,
+                color: "#0071E3",
+                WebkitTextFillColor: "#0071E3",
+              }}
+            >
+              Learn more
+            </a>
           </div>
         </div>
-
-        {/* BOTTOM ACCENT LINE */}
-        <div
-          aria-hidden="true"
-          className={[
-            "pointer-events-none absolute bottom-0 left-0 right-0 z-20 h-px bg-gradient-to-r from-transparent via-[#48B7FF] to-transparent",
-            "transition-opacity duration-1000",
-            isVisible ? "opacity-100" : "opacity-0",
-          ].join(" ")}
-        />
       </div>
     </section>
   );
 };
 
-export default PowerStationSection;
+export default MagGoSection;

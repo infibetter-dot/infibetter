@@ -7,13 +7,25 @@ import compactDesignDesktop from "@/assets/hero/compact design_desktop.png";
 const PRODUCT_URL =
   "/products/infi-maggo-5-in-1-10000mah-power-bank";
 
+const FONT_TEXT =
+  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif';
+
+const FONT_DISPLAY =
+  '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif';
+
+const whiteTextStyle: React.CSSProperties = {
+  color: "#FFFFFF",
+  WebkitTextFillColor: "#FFFFFF",
+  textShadow: "0 2px 8px rgba(0,0,0,0.65)",
+};
+
 const MagGoSection: React.FC = () => {
   return (
     <section
       aria-label="INFI MagGo 5-in-1 10000mAh Power Bank"
       className="relative left-1/2 my-0 w-screen max-w-none -translate-x-1/2 overflow-hidden bg-[#F5F5F7]"
     >
-      {/* MOBILE BANNER - KEEP ORIGINAL IMAGE */}
+      {/* MOBILE BANNER */}
       <div className="relative aspect-[3/4] w-full overflow-hidden sm:hidden">
         <img
           src={compactDesign}
@@ -25,51 +37,64 @@ const MagGoSection: React.FC = () => {
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[42%] bg-gradient-to-b from-white/65 via-white/25 to-transparent" />
+        {/* TEXT BACKGROUND OVERLAY */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[42%] bg-gradient-to-b from-black/45 via-black/20 to-transparent" />
 
+        {/* MOBILE CONTENT */}
         <div className="absolute inset-x-0 top-0 z-10 flex flex-col items-center px-4 pt-[5.5%] text-center">
+
+          {/* BRAND */}
           <p
-            className="text-[8px] font-medium uppercase tracking-[0.18em] text-[#6E6E73]"
+            className="!text-white text-[8px] font-medium uppercase tracking-[0.18em]"
             style={{
-              fontFamily:
-                '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+              fontFamily: FONT_TEXT,
               fontWeight: 500,
+              ...whiteTextStyle,
             }}
           >
             INFIBETTER · MAGGO SERIES
           </p>
 
+          {/* HEADLINE */}
           <h2
-            className="mt-2 max-w-[330px] text-[clamp(1.5rem,6vw,1.9rem)] font-bold leading-[0.98] tracking-[-0.055em] text-[#1D1D1F]"
+            className="!text-white mt-2 max-w-[330px] text-[clamp(1.5rem,6vw,1.9rem)] font-bold leading-[0.98] tracking-[-0.055em]"
             style={{
-              fontFamily:
-                '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+              fontFamily: FONT_DISPLAY,
               fontWeight: 700,
+              ...whiteTextStyle,
             }}
           >
             Power More.
-            <span className="block">Carry Less.</span>
+            <span
+              className="!text-white block"
+              style={whiteTextStyle}
+            >
+              Carry Less.
+            </span>
           </h2>
 
+          {/* SUBTITLE */}
           <p
-            className="mt-2 max-w-[290px] text-[10px] font-normal leading-[1.45] text-[#424245]"
+            className="!text-white mt-2 max-w-[290px] text-[10px] font-normal leading-[1.45]"
             style={{
-              fontFamily:
-                '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+              fontFamily: FONT_TEXT,
               fontWeight: 400,
+              ...whiteTextStyle,
             }}
           >
             10,000mAh power. Wireless freedom.
             Everything you need, in one compact design.
           </p>
 
+          {/* CTA */}
           <a
             href={PRODUCT_URL}
             className="mt-3 inline-flex min-h-9 items-center justify-center rounded-full bg-white px-5 py-2 text-[12px] font-medium text-[#0071E3] transition-colors duration-200 hover:bg-[#F5F5F7] active:bg-[#E5E5EA]"
             style={{
-              fontFamily:
-                '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+              fontFamily: FONT_TEXT,
               fontWeight: 500,
+              color: "#0071E3",
+              WebkitTextFillColor: "#0071E3",
             }}
           >
             Learn more
@@ -77,7 +102,7 @@ const MagGoSection: React.FC = () => {
         </div>
       </div>
 
-      {/* DESKTOP BANNER - NEW DESKTOP IMAGE */}
+      {/* DESKTOP BANNER */}
       <div className="relative hidden w-full overflow-hidden sm:block sm:aspect-[16/9] lg:aspect-[16/6.5] xl:aspect-[16/6]">
         <img
           src={compactDesignDesktop}
@@ -87,51 +112,64 @@ const MagGoSection: React.FC = () => {
           className="absolute inset-0 h-full w-full object-cover object-center"
         />
 
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/45 via-transparent to-transparent" />
+        {/* TEXT BACKGROUND OVERLAY */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/40 via-black/15 to-transparent" />
 
+        {/* DESKTOP CONTENT */}
         <div className="absolute inset-x-0 top-0 z-10 flex justify-center px-8 pt-[3%] text-center">
           <div className="max-w-[650px]">
+
+            {/* BRAND */}
             <p
-              className="text-xs font-medium uppercase tracking-[0.2em] text-[#6E6E73]"
+              className="!text-white text-xs font-medium uppercase tracking-[0.2em]"
               style={{
-                fontFamily:
-                  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_TEXT,
                 fontWeight: 500,
+                ...whiteTextStyle,
               }}
             >
               INFIBETTER · MAGGO SERIES
             </p>
 
+            {/* HEADLINE */}
             <h2
-              className="mt-3 text-[clamp(2.2rem,4vw,3.8rem)] font-bold leading-[1] tracking-[-0.055em] text-[#1D1D1F]"
+              className="!text-white mt-3 text-[clamp(2.2rem,4vw,3.8rem)] font-bold leading-[1] tracking-[-0.055em]"
               style={{
-                fontFamily:
-                  '"SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_DISPLAY,
                 fontWeight: 700,
+                ...whiteTextStyle,
               }}
             >
               Power More.
-              <span className="block">Carry Less.</span>
+              <span
+                className="!text-white block"
+                style={whiteTextStyle}
+              >
+                Carry Less.
+              </span>
             </h2>
 
+            {/* SUBTITLE */}
             <p
-              className="mt-3 text-sm font-normal text-[#424245]"
+              className="!text-white mt-3 text-sm font-normal"
               style={{
-                fontFamily:
-                  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_TEXT,
                 fontWeight: 400,
+                ...whiteTextStyle,
               }}
             >
               10,000mAh power. Wireless freedom. Everything in one.
             </p>
 
+            {/* CTA */}
             <a
               href={PRODUCT_URL}
-              className="mt-5 inline-flex min-h-9 items-center justify-center rounded-full bg-white px-5 py-2 text-[12px] font-medium text-[#0071E3] transition-colors duration-200 hover:bg-[#F5F5F7] active:bg-[#E5E5EA]"
+              className="mt-5 inline-flex min-h-9 items-center justify-center rounded-full bg-white px-5 py-2 text-[12px] font-medium transition-colors duration-200 hover:bg-[#F5F5F7] active:bg-[#E5E5EA]"
               style={{
-                fontFamily:
-                  '"SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, sans-serif',
+                fontFamily: FONT_TEXT,
                 fontWeight: 500,
+                color: "#0071E3",
+                WebkitTextFillColor: "#0071E3",
               }}
             >
               Learn more
