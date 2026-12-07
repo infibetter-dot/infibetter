@@ -88,6 +88,7 @@ import { toast } from "sonner";
 import { trackProductInteraction } from "@/lib/analytics";
 
 import { supabase } from "@/integrations/supabase/client";
+import { PayPalButtons, PayPalScriptProvider, FUNDING } from "@paypal/react-paypal-js";
 
 import {
 
@@ -559,6 +560,182 @@ export const Route = createFileRoute("/products/$slug")({
   component: ProductPage,
 
 });
+
+const PRODUCT_PAYPAL_OPTIONS = {
+  "client-id": import.meta.env.VITE_PAYPAL_CLIENT_ID,
+  currency: "USD",
+  intent: "capture",
+  locale: "en_US",
+  components: "buttons",
+  "disable-funding": "venmo",
+};
+
+type DirectPayPalCheckoutProps = {
+  product: any;
+  quantity: number;
+  price: number;
+  image: string | null;
+  colorId?: string | null;
+  colorName?: string | null;
+  colorHex?: string | null;
+  variantId?: string | null;
+  deviceModelId?: string | null;
+  deviceModelName?: string | null;
+  plugType?: string | null;
+  disabled?: boolean;
+};
+
+function DirectPayPalCheckout(props: DirectPayPalCheckoutProps) {
+  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
+
+  const checkout = {
+    checkout_flow: "express",
+    full_name: "",
+    email: "",
+    phone: "",
+    address: "",
+    address_line_2: "",
+    city: "",
+    state: "",
+    district: "",
+    ward: "",
+    postal_code: "",
+    country_code: "US",
+    billing_same_as_shipping: true,
+    billing: null,
+    notes: "Direct PayPal checkout from product page | Country: US | Shipping: standard",
+    subtotal: Number((props.price * props.quantity).toFixed(2)),
+    shipping_fee: 0,
+    discount_amount: 0,
+    shipping_discount: 0,
+    customer_discount: 0,
+    total: Number((props.price * props.quantity).toFixed(2)),
+    items: [{
+      product_id: String(props.product.id),
+      product_name: props.product.name,
+      quantity: Number(props.quantity),
+      unit_price: Number(Number(props.price).toFixed(2)),
+      product_image: props.image,
+      product_color_id: props.colorId ?? null,
+      color_name: props.colorName ?? null,
+      color_hex: props.colorHex ?? null,
+      variant_id: props.variantId ?? null,
+      device_model_id: props.deviceModelId ?? null,
+      device_model_name: props.deviceModelName ?? null,
+      plug_type: props.plugType ?? null,
+    }],
+  };
+
+  async function createOrder() {
+    if (props.disabled || submitting) {
+      throw new Error("This product is currently unavailable.");
+    }
+
+    const { data, error } = await supabase.functions.invoke("paypal-create-order", {
+      body: {
+        checkout,
+        checkout_flow: "express",
+        currency: "USD",
+        payment_method: "paypal",
+      },
+    });
+
+    if (error || !data?.success || !data?.orderId) {
+      console.error("PRODUCT PAYPAL CREATE ORDER ERROR", { error, data });
+      throw new Error(data?.error ?? "Unable to create the PayPal order.");
+    }
+    return String(data.orderId);
+  }
+
+  async function captureOrder(orderId: string) {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("paypal-capture-order", {
+        body: { orderId },
+      });
+      const captureCompleted = data?.captureStatus === "COMPLETED" &&
+        data?.paymentConfirmed === true && data?.paymentStatus === "paid";
+      const capturePending = data?.captureStatus === "PENDING" && data?.paymentStatus === "pending";
+
+      if (error || !data?.dbOrderId || (!captureCompleted && !capturePending)) {
+        console.error("PRODUCT PAYPAL CAPTURE ERROR", { error, data });
+        throw new Error(data?.error ?? "Unable to confirm payment and save your order.");
+      }
+
+      if (captureCompleted) {
+        const win = window as Window & { dataLayer?: Array<Record<string, unknown>> };
+        win.dataLayer = win.dataLayer || [];
+        win.dataLayer.push({ ecommerce: null });
+        win.dataLayer.push({
+          event: "purchase",
+          ecommerce: {
+            transaction_id: String(data.dbOrderId),
+            value: checkout.total,
+            currency: "USD",
+            items: checkout.items.map((item) => ({
+              item_id: item.product_id,
+              item_name: item.product_name,
+              item_brand: "INFIBETTER",
+              price: item.unit_price,
+              quantity: item.quantity,
+              item_variant: [item.color_name, item.plug_type ? `Plug ${item.plug_type}` : null, item.device_model_name]
+                .filter(Boolean).join(" / ") || undefined,
+            })),
+          },
+        });
+      }
+
+      localStorage.setItem("infibetter_last_order", JSON.stringify({
+        id: data.dbOrderId,
+        created_at: new Date().toISOString(),
+        full_name: "",
+        phone: "",
+        email: "",
+        address: "",
+        city: "United States",
+        payment_method: "paypal",
+        payment_status: data.paymentStatus,
+        subtotal: checkout.subtotal,
+        shipping: checkout.shipping_fee,
+        total: checkout.total,
+        shipping_method: "standard",
+        estimated_delivery: "",
+        items: checkout.items,
+      }));
+
+      if (capturePending) {
+        toast.info("Your order was saved, but PayPal has not confirmed the payment yet.");
+      } else {
+        toast.success("Payment confirmed and order saved.");
+      }
+      navigate({ to: "/order-success" });
+    } catch (error) {
+      console.error("DIRECT PAYPAL PAYMENT ERROR", error);
+      toast.error(error instanceof Error ? error.message : "PayPal payment failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+      <div className="w-full min-w-0 overflow-hidden rounded-md">
+        <PayPalButtons
+          fundingSource={FUNDING.PAYPAL}
+          disabled={Boolean(props.disabled) || submitting}
+          style={{ layout: "vertical", shape: "rect", color: "gold", label: "pay", height: 48 }}
+          createOrder={createOrder}
+          onApprove={async (data) => { await captureOrder(data.orderID); }}
+          onCancel={() => toast.info("PayPal checkout was cancelled.")}
+          onError={(error) => {
+            console.error("DIRECT PRODUCT PAYPAL BUTTON ERROR", error);
+            toast.error("PayPal could not complete the payment.");
+          }}
+        />
+      </div>
+  );
+}
 
 function ProductPage() {
 
@@ -1627,19 +1804,51 @@ function ProductPage() {
   }
 
   function buyNow() {
+    if (!inStock) {
+      toast.error("This product is currently out of stock");
+      return;
+    }
 
-  if (!inStock) {
+    // Add the selected product/variant to the cart, then continue to the
+    // existing checkout page where the real PayPal SDK button creates and
+    // captures the payment through paypal-create-order/paypal-capture-order.
+    // Do not open the cart drawer or fire add_to_cart for this express intent.
+    const selectedColorImage = productImages.find(
+      (item: any) =>
+        item?.image_url &&
+        selectedColor?.id &&
+        String(item?.color_id ?? "") === String(selectedColor.id),
+    )?.image_url;
 
-    toast.error("This product is currently out of stock");
+    const image =
+      (typeof product.image_url === "string" && product.image_url.trim()
+        ? product.image_url.trim()
+        : null) ||
+      selectedColorImage ||
+      productImages.find((item: any) => typeof item?.image_url === "string" && item.image_url.trim())?.image_url ||
+      (typeof activeImage === "string" && activeImage.trim() ? activeImage.trim() : null) ||
+      null;
 
-    return;
+    cart.add(
+      {
+        id: product.id,
+        slug: product.slug,
+        name: product.name,
+        price,
+        image,
+        productColorId: selectedColor?.id,
+        colorName: selectedColor?.name,
+        colorHex: selectedColor?.hex,
+        variantId: selectedVariant?.id,
+        deviceModelId: selectedVariant?.device_model_id,
+        deviceModelName: selectedVariant?.device_model_name,
+        plugType: selectedPlugType || undefined,
+      } as any,
+      quantity,
+    );
 
+    navigate({ to: "/checkout" });
   }
-
-  addToCart();
-
-
-}
 
   function changeImage(direction: "next" | "prev") {
 
@@ -1674,7 +1883,7 @@ function ProductPage() {
   }
 
   return (
-
+    <PayPalScriptProvider options={PRODUCT_PAYPAL_OPTIONS}>
     <main className="min-h-screen overflow-x-clip bg-white text-[#1D1D1F] lg:overflow-x-visible">
 
 
@@ -2435,22 +2644,30 @@ function ProductPage() {
                   </button>
                 </div>
 
+                <DirectPayPalCheckout
+                  product={product}
+                  quantity={quantity}
+                  price={price}
+                  image={product.image_url || productImages.find((item: any) => item?.image_url)?.image_url || activeImage || null}
+                  colorId={selectedColor?.id}
+                  colorName={selectedColor?.name}
+                  colorHex={selectedColor?.hex}
+                  variantId={selectedVariant?.id}
+                  deviceModelId={selectedVariant?.device_model_id}
+                  deviceModelName={selectedVariant?.device_model_name}
+                  plugType={selectedPlugType || null}
+                  disabled={!inStock}
+                />
+
                 <button
                   type="button"
                   onClick={buyNow}
                   disabled={!inStock}
-                  className="flex h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#D9D9D9] bg-white px-5 text-[13px] font-medium text-[#333333] transition hover:bg-[#F7F7F7] disabled:cursor-not-allowed disabled:opacity-50"
-                  aria-label="Buy with PayPal"
-                >
-                  Buy Now
-                </button>
-
-                <a
-                  href="#payment-options"
-                  className="mx-auto block w-fit text-center text-[11px] text-[#555] underline underline-offset-2 transition hover:text-[#003087]"
+                  className="mx-auto block w-fit text-center text-[11px] text-[#555] underline underline-offset-2 transition hover:text-[#003087] disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label="Continue to checkout to view more payment options"
                 >
                   More payment options
-                </a>
+                </button>
 
                 {/* Accepted payment cards - crisp inline vector marks */}
                 <div className="mt-2.5 hidden flex-wrap items-center justify-center gap-2.5 sm:flex" aria-label="Accepted payment cards">
@@ -3874,14 +4091,22 @@ function ProductPage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={buyNow}
-                aria-label="Buy now"
-                className="flex h-11 shrink-0 items-center justify-center rounded-none bg-[#000000] px-6 text-[11px] font-bold tracking-[0.01em] text-white shadow-none transition-colors duration-150 hover:bg-[#252525] active:scale-[0.97]"
-              >
-                Buy now
-              </button>
+              <div className="w-[170px] min-w-0">
+                <DirectPayPalCheckout
+                  product={product}
+                  quantity={quantity}
+                  price={price}
+                  image={product.image_url || productImages.find((item: any) => item?.image_url)?.image_url || activeImage || null}
+                  colorId={selectedColor?.id}
+                  colorName={selectedColor?.name}
+                  colorHex={selectedColor?.hex}
+                  variantId={selectedVariant?.id}
+                  deviceModelId={selectedVariant?.device_model_id}
+                  deviceModelName={selectedVariant?.device_model_name}
+                  plugType={selectedPlugType || null}
+                  disabled={!inStock}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -4456,7 +4681,7 @@ function ProductPage() {
       <NewsletterPopup />
 
     </main>
-
+    </PayPalScriptProvider>
   );
 
 }
