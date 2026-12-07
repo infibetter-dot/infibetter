@@ -9,6 +9,7 @@ import { queryOptions,
   useSuspenseQuery } from "@tanstack/react-query";
 
 import NewsletterPopup from "@/components/popup/NewsletterPopup";
+import allCardHome from "@/assets/hero/all_cardhome.png";
 
 import { useEffect,
   useMemo,
@@ -2663,11 +2664,21 @@ function ProductPage() {
                   type="button"
                   onClick={buyNow}
                   disabled={!inStock}
-                  className="mx-auto block w-fit text-center text-[11px] text-[#555] underline underline-offset-2 transition hover:text-[#003087] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mx-auto block w-fit text-center text-[13px] font-medium leading-5 text-[#444] underline underline-offset-2 transition hover:text-[#003087] disabled:cursor-not-allowed disabled:opacity-50 sm:text-[12px]"
                   aria-label="Continue to checkout to view more payment options"
                 >
                   More payment options
                 </button>
+
+                {/* Mobile accepted-card artwork */}
+                <div className="mt-2 flex w-full justify-center sm:hidden" aria-label="Accepted payment cards">
+                  <img
+                    src={allCardHome}
+                    alt="Accepted payment methods: Visa, Mastercard, Discover, Diners Club and American Express"
+                    className="h-auto w-[min(82%,260px)] max-w-[260px] object-contain"
+                    loading="lazy"
+                  />
+                </div>
 
                 {/* Accepted payment cards - crisp inline vector marks */}
                 <div className="mt-2.5 hidden flex-wrap items-center justify-center gap-2.5 sm:flex" aria-label="Accepted payment cards">
